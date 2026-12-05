@@ -96,7 +96,7 @@ for zone, items in sorted(by_zone.items()):
         wv = [mw @ v.co for v in me.vertices]
         mn = Vector((min(p.x for p in wv), min(p.y for p in wv), min(p.z for p in wv)))
         mx = Vector((max(p.x for p in wv), max(p.y for p in wv), max(p.z for p in wv)))
-        base = Vector(((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, mn.z))
+        base = Vector(((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, mn.z + getattr(picks, "SINK", {}).get(pid, 0.0)))
         height = max(mx.z - mn.z, 0.01)
         uvl = me.uv_layers.active.data if me.uv_layers.active else None
         ca = me.color_attributes.get("Color") or (me.color_attributes[0] if len(me.color_attributes) else None)

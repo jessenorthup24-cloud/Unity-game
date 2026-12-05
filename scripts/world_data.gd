@@ -16,6 +16,7 @@ static var coast_grid := PackedFloat32Array()
 static var weights_grid := PackedByteArray()
 static var places: Array = []
 static var roads: Array = []
+static var rail: Dictionary = {}   # {pts: [x, y, z...] rail tops, station: sample index}
 static var tubes: Array = []
 static var lakes: Array = []
 
@@ -35,6 +36,7 @@ static func load_all() -> void:
 	sea = d.sea
 	places = d.places
 	lakes = d.lakes
+	rail = d.get("rail", {})
 	for r in d.roads:
 		var pts: Array = r.pts
 		var n := pts.size() / 6

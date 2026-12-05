@@ -108,7 +108,7 @@ static class Bake
         var roads = new List<object>();
         int rp = 0;
         foreach (var r in Roads.All)
-            foreach (var pc in RoadMesher.Build(r))
+            foreach (var pc in r.kind == RoadKind.Rail ? RailMesher.Build(r) : RoadMesher.Build(r))
             {
                 string id = "road_" + (rp++);
                 var o = new Dictionary<string, object>();
@@ -137,7 +137,9 @@ static class Bake
 
         // ---------------- landmarks
         var structs = new List<object>();
-        foreach (var st in Locations.BuildAll())
+        var allStructs = Locations.BuildAll();
+        if (Roads.Rail != null) allStructs.Add(RailMesher.Station(Roads.Rail));
+        foreach (var st in allStructs)
         {
             structs.Add(StructureObj("place_" + Slug(st.name), st, st.iceDisk.HasValue ? "Ice" : "Concrete", true));
             allLights.AddRange(st.lights);
@@ -422,6 +424,7 @@ static class Bake
         var roads = new List<object>();
         foreach (var r in Roads.All)
         {
+            if (r.kind == RoadKind.Rail) continue;
             var pts = new List<float>();
             for (int i = 0; i < r.p.Count; i++)
             {
@@ -431,6 +434,13 @@ static class Bake
             roads.Add(new Dictionary<string, object> { ["name"] = r.name, ["kind"] = r.kind.ToString(), ["half_width"] = r.halfWidth, ["surface"] = r.Surface.ToString(), ["pts"] = pts });
         }
         d["roads"] = roads;
+        if (Roads.Rail != null)
+        {
+            // the train runs on the rail tops: x, y, z per sample (Godot space), closed loop
+            var rp = new List<float>();
+            foreach (var v in Roads.Rail.p) { rp.Add(R(v.x)); rp.Add(R(v.y + RailMesher.RailTop)); rp.Add(R(-v.z)); }
+            d["rail"] = new Dictionary<string, object> { ["pts"] = rp, ["station"] = RailMesher.StationIndex, ["loop"] = true };
+        }
         var tubes = new List<object>();
         foreach (var t in Tubes.All)
         {

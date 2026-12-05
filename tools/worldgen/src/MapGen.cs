@@ -37,7 +37,7 @@ namespace Backroads
             // roads
             foreach (var r in Roads.All)
             {
-                Color32 rc = r.kind == RoadKind.Highway ? MathUtil.C(250, 246, 236) : r.kind == RoadKind.Gravel ? MathUtil.C(236, 214, 170) : MathUtil.C(196, 150, 104);
+                Color32 rc = r.kind == RoadKind.Rail ? MathUtil.C(92, 78, 70) : r.kind == RoadKind.Highway ? MathUtil.C(250, 246, 236) : r.kind == RoadKind.Gravel ? MathUtil.C(236, 214, 170) : MathUtil.C(196, 150, 104);
                 float rad = r.kind == RoadKind.Highway ? 1.6f : 1.1f;
                 for (int i = 0; i < r.p.Count; i++)
                 {

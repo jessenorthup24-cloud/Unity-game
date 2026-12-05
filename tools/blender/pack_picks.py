@@ -61,7 +61,7 @@ PICKS = {
     "red_house": (29, "021", "building"), "sheriff": (29, "022", "building"), "water_tower": (29, "020", "building"),
     "windpump": (29, "040", "building"), "wagon": (29, "032", "vehicle"), "wagon_wheel": (29, "039", "prop"),
     "barrel": (29, "043", "prop"), "wheelbarrow": (29, "046", "prop"), "power_pole": (29, "042", "prop"),
-    "rail_track": (29, "035", "prop"), "locomotive": (29, "016", "vehicle"), "coal_car": (29, "012", "vehicle"),
+    "rail_track": (29, "035", "prop"), "locomotive": (29, "016", "vehicle"), "coal_car": (29, "012", "vehicle"), "passenger_car": (29, "015", "vehicle"),
     "tumbleweed": (29, "049", "grass"), "hitching_post": (29, "027", "prop"), "canoe": (29, "026", "prop"),
     # ---------------------------------------------------------------- town (zone 7)
     "house_a": (7, "125", "building"), "house_b": (7, "119", "building"), "house_c": (7, "174", "building"),
@@ -96,3 +96,7 @@ PICKS = {
 }
 
 ZONE_FILE = "Zone_ ({}).blend"
+
+# Items modeled standing on something (the log cabin's floor sits a metre up on a deck): lower them
+# by this much so their real base meets the ground; stray posts below go underground.
+SINK = {"log_cabin": 1.0}

@@ -68,6 +68,7 @@ namespace Backroads
         /// collide: 0 none, 1 box, 2 exact mesh collider.</summary>
         public PackInst Item(string id, Vector3 pos, float yawFrontZ, float scale = 1f, int collide = 1)
         {
+            if (Pack.Items.TryGetValue(id, out var info) && info.kind == "building") pos = Settle(id, pos, yawFrontZ, scale);
             var it = Pack.Make(id, pos, yawFrontZ, scale, collide);
             pack.Add(it);
             if (collide == 1) boxes.Add(Pack.Box(it));
@@ -82,5 +83,37 @@ namespace Backroads
         }
 
         public float Scale = 1f;
+
+        /// <summary>
+        /// Buildings are modeled on flat ground. On a slope, sink one into the hillside (a little below
+        /// the average ground under it) and fill whatever gap is left on the downhill side with a stone
+        /// plinth, so nothing hangs in the air. Items placed well off the ground (on a platform, on the
+        /// water) are left alone.
+        /// </summary>
+        Vector3 Settle(string id, Vector3 pos, float yawFrontZ, float scale)
+        {
+            var sz = Pack.Size(id) * scale;
+            var q = Quaternion.Euler(0, yawFrontZ, 0);
+            float gmin = float.MaxValue, gmax = float.MinValue, gsum = 0f; int n = 0;
+            for (int ix = -2; ix <= 2; ix++)
+                for (int iz = -2; iz <= 2; iz++)
+                {
+                    Vector3 o = pos + q * new Vector3(ix * sz.x * 0.22f, 0, iz * sz.z * 0.22f);
+                    float g = World.GroundHeight(o.x, o.z);
+                    gmin = Mathf.Min(gmin, g); gmax = Mathf.Max(gmax, g); gsum += g; n++;
+                }
+            float avg = gsum / n;
+            if (Mathf.Abs(pos.y - avg) > 2.5f) return pos;
+            float baseY = Mathf.Min(pos.y, gmin + 0.35f * (gmax - gmin)) - 0.05f;
+            if (baseY - gmin > 0.12f)
+            {
+                float h = baseY - gmin + 0.6f;
+                var c = new Vector3(pos.x, gmin - 0.6f + h * 0.5f, pos.z);
+                var stone = MathUtil.C(140, 134, 126);
+                mb.BoxRot(c, new Vector3(sz.x * 0.86f, h, sz.z * 0.86f), q, stone, false);
+                boxes.Add(new ColliderBox(c, new Vector3(sz.x * 0.86f, h, sz.z * 0.86f), q));
+            }
+            return new Vector3(pos.x, baseY, pos.z);
+        }
     }
 }

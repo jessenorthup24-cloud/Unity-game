@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Backroads
 {
-    public enum RoadKind { Highway, Gravel, Dirt }
+    public enum RoadKind { Highway, Gravel, Dirt, Rail }
     public enum Span : byte { Ground, Bridge, Tunnel }
 
     public class Road
@@ -24,11 +24,11 @@ namespace Backroads
         public readonly List<Vector2> portalDir = new List<Vector2>();   // pointing into the mountain
         public readonly List<Tube> tunnels = new List<Tube>();
 
-        public float Grade { get { return GradeOverride > 0f ? GradeOverride : kind == RoadKind.Highway ? 0.095f : kind == RoadKind.Gravel ? 0.13f : 0.17f; } }
-        public int SmoothRadius { get { return kind == RoadKind.Highway ? 20 : kind == RoadKind.Gravel ? 9 : 5; } }
-        public Surface Surface { get { return kind == RoadKind.Highway ? Surface.Asphalt : kind == RoadKind.Gravel ? Surface.Gravel : Surface.Dirt; } }
+        public float Grade { get { return GradeOverride > 0f ? GradeOverride : kind == RoadKind.Rail ? 0.045f : kind == RoadKind.Highway ? 0.095f : kind == RoadKind.Gravel ? 0.13f : 0.17f; } }
+        public int SmoothRadius { get { return kind == RoadKind.Rail ? 30 : kind == RoadKind.Highway ? 20 : kind == RoadKind.Gravel ? 9 : 5; } }
+        public Surface Surface { get { return kind == RoadKind.Highway ? Surface.Asphalt : kind == RoadKind.Dirt ? Surface.Dirt : Surface.Gravel; } }
         public float Core { get { return halfWidth + World.Cell * 1.3f; } }
-        public float Blend { get { return kind == RoadKind.Highway ? 24f : kind == RoadKind.Gravel ? 16f : 10f; } }
+        public float Blend { get { return kind == RoadKind.Highway ? 24f : kind == RoadKind.Gravel || kind == RoadKind.Rail ? 16f : 10f; } }
 
         public Road Pin(int ctrlIndex, float y) { var c = ctrl[ctrlIndex]; c.y = y; ctrl[ctrlIndex] = c; return this; }
         public readonly List<Vector2Int2> straight = new List<Vector2Int2>();
@@ -55,7 +55,7 @@ namespace Backroads
             return r;
         }
 
-        public static Road Main, Mountain;
+        public static Road Main, Mountain, Rail;
 
         public static void Define()
         {
@@ -98,6 +98,17 @@ namespace Backroads
             ice.endTube = Caves.Ice; ice.endTubeAtStart = true;
             Add("Tower Trail", RoadKind.Dirt, -180, 226, -188, 252, -196, 270).noSnapEnd = true;
             Add("Turbine Track", RoadKind.Dirt, -575, 178, -562, 152, -548, 132).noSnapEnd = true;
+
+            // The railway: a loop through the island's east half, Juniper Junction station -> the lake
+            // woods -> the east hills -> past Sunny Acres -> the southern scrub -> back to town. It stays
+            // clear of every road, so the trains never have to cross traffic.
+            Rail = Add("Railway", RoadKind.Rail,
+                80, -20, 130, 60, 220, 110, 300, 90, 335, 20, 360, -60, 440, -110, 470, -190, 440, -270, 380, -315,
+                290, -318, 190, -330, 100, -380, 20, -410, -20, -340, -30, -260, 10, -190, 50, -110);
+            Rail.loop = true;
+            Rail.halfWidth = 2.7f;
+            Rail.allowTunnels = false;
+            Rail.allowBridges = true;
         }
 
         // -------------------------------------------------------------------------------------------

@@ -16,6 +16,7 @@ var env: Environment
 var hud: Hud
 var audio: GameAudio
 var ambient: Ambient
+var train: Train
 var runtime: WorldRuntime
 var fx: CarFx
 var ready_to_play := false
@@ -254,6 +255,11 @@ func _setup() -> void:
 	add_child(runtime)
 	runtime.cam = rig
 	runtime.setup(world)
+	train = Train.new()
+	add_child(train)
+	if not train.setup():
+		train.queue_free()
+		train = null
 	ambient = Ambient.new()
 	ambient.car = car
 	ambient.cam = rig
