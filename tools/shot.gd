@@ -53,6 +53,9 @@ func run(which: Array) -> void:
 	root.add_child(cam)
 	cam.make_current()
 	# lod: show near props everywhere for shots within 300 m
+	if OS.get_environment("SHOT_DEBUG") == "only23":
+		for k in world.get_children():
+			if k.name != "Terrain": k.visible = false
 	for c in world.get_node("Terrain").get_children():
 		var ctr: Vector3 = c.get_meta("center")
 		var n = c.get_node_or_null("Near")
@@ -60,6 +63,18 @@ func run(which: Array) -> void:
 		var d := Vector2(ctr.x - 0, ctr.z).length()
 		if n: n.visible = true
 		if f: f.visible = false
+		# SHOT_DEBUG=noprops|noground|redground to track down odd geometry
+		var dbg := OS.get_environment("SHOT_DEBUG")
+		if dbg == "noprops" and n: n.visible = false
+		var g = c.get_node_or_null("Ground")
+		if g and dbg == "noground": g.visible = false
+		if dbg == "only23" and c.name != "C_2_3": c.visible = false
+		if g and (dbg == "redground" or dbg == "redcull"):
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(1, 0, 0)
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED if dbg == "redground" else BaseMaterial3D.CULL_BACK
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			g.material_override = m
 	var shots := [
 		["over", Vector3(60, 260, 720), Vector3(0, 30, -60), 15.6],
 		["village", Vector3(-40, 14, 70), Vector3(6, 6, 2), 15.6],
@@ -70,6 +85,15 @@ func run(which: Array) -> void:
 		["shadow", Vector3(-20, 14, 40), Vector3(6, 6, 2), 13.0],
 		["farm", Vector3(320, 16, 470), Vector3(280, 8, 390), 9.0],
 	]
+	# custom views: name=x,z,offset_x,offset_z,height (Godot coords; looks at the point x,z)
+	for w in which:
+		if not String(w).contains("="):
+			continue
+		var parts := String(w).split("=")
+		var v := parts[1].split_floats(",")
+		var gp := WorldData.ground_height(v[0], v[1])
+		shots.append([parts[0], Vector3(v[0] + v[2], gp + v[4], v[1] + v[3]), Vector3(v[0], gp + 1.0, v[1]), 13.5])
+		which.append(parts[0])
 	for s in shots:
 		if which.size() > 0 and not which.has(s[0]):
 			continue

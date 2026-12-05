@@ -1,8 +1,11 @@
 class_name CameraRig
 extends Camera3D
-## Chase / far chase / hood / cinematic cameras with touch orbit, shake and speed FOV.
+## Chase / far chase / hood / cinematic / free cameras with touch orbit, shake and speed FOV.
+## Free: drag to orbit around the vehicle and the camera stays at that angle (relative to the
+## vehicle) instead of easing back behind it.
 
-const MODE_NAMES := ["Chase", "Far", "Hood", "Cinematic"]
+const MODE_NAMES := ["Chase", "Far", "Hood", "Cinematic", "Free"]
+const FREE := 4
 
 var car: Car
 var mode := 0
@@ -39,8 +42,9 @@ func snap() -> void:
 	if car == null:
 		return
 	_heading = _flat(-car.global_basis.z)
-	_yaw_off = 0.0
-	_pitch_off = 0.0
+	if mode != FREE:
+		_yaw_off = 0.0
+		_pitch_off = 0.0
 	_cine_valid = false
 	var target := car.global_position + Vector3.UP * 1.4
 	global_position = target - _heading * 7.0 + Vector3.UP * 2.4
@@ -58,8 +62,8 @@ func next_mode() -> void:
 
 ## Drag delta in screen pixels (y down).
 func orbit(delta: Vector2) -> void:
-	_yaw_off += delta.x * 0.22
-	_pitch_off = clampf(_pitch_off + delta.y * 0.12, -12.0, 50.0)
+	_yaw_off = wrapf(_yaw_off + delta.x * 0.22, -180.0, 180.0)
+	_pitch_off = clampf(_pitch_off + delta.y * 0.12, -12.0, 70.0 if mode == FREE else 50.0)
 	_orbit_hold = 1.6
 
 
@@ -98,7 +102,7 @@ func _process(dt: float) -> void:
 	var spd := absf(car.speed)
 	var car_pos := car.global_position
 	_orbit_hold -= dt
-	if _orbit_hold <= 0.0:
+	if _orbit_hold <= 0.0 and mode != FREE:
 		_yaw_off = lerp_angle(deg_to_rad(_yaw_off), 0.0, dt * 2.2) * 180.0 / PI
 		_pitch_off = lerpf(_pitch_off, 0.0, dt * 2.2)
 	_fov_kick = move_toward(_fov_kick, 0.0, dt * 8.0)
@@ -120,7 +124,7 @@ func _process(dt: float) -> void:
 	var fwd := _flat(-car.global_basis.z)
 	var v := car.linear_velocity
 	v.y = 0.0
-	if car.speed > 6.0 and v.length() > 6.0:
+	if car.speed > 6.0 and v.length() > 6.0 and mode != FREE:
 		fwd = fwd.slerp(v.normalized(), 0.35)
 	_heading = _heading.slerp(fwd, clampf(dt * (1.2 if car.wheels_down == 0 else 3.6), 0.0, 1.0)).normalized()
 	var is_far := mode == 1
@@ -152,7 +156,7 @@ func _process(dt: float) -> void:
 	var sd := _smooth_damp(global_position, desired, _vel, smooth, dt)
 	_vel = sd[1]
 	global_position = sd[0] + shake_off
-	var look := target + fwd * clampf(spd * 0.08, 0.0, 3.0)
+	var look := target + (fwd * clampf(spd * 0.08, 0.0, 3.0) if mode != FREE else Vector3.ZERO)
 	_rotate_toward(look - global_position, dt * 14.0)
 	fov = lerpf(fov, 58.0 + clampf(spd * 0.32, 0.0, 16.0) + _fov_kick, dt * 3.0)
 

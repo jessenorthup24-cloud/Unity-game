@@ -42,6 +42,8 @@ namespace Backroads
         public static float[] Height;   // final heights per grid vertex
         public static float[] Natural;  // heights before roads/tunnels were applied
         public static bool[] Hole;      // per triangle (cell*2 + k)
+        /// <summary>Triangles that cross a cave/tunnel but rise well above it: only the part above this height is kept.</summary>
+        public static readonly Dictionary<int, float> HoleClip = new Dictionary<int, float>();
         public static float[] RoadDist; // per grid vertex: distance to nearest road edge (for prop exclusion)
 
         public static readonly List<Lake> Lakes = new List<Lake>();
@@ -380,6 +382,7 @@ namespace Backroads
                     Height[Vi(i, j)] = h;
                 }
             Hole = new bool[N * N * 2];
+            HoleClip.Clear();
             RoadDist = new float[V * V];
             for (int k = 0; k < RoadDist.Length; k++) RoadDist[k] = 9999f;
 

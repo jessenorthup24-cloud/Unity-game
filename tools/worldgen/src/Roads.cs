@@ -159,12 +159,12 @@ namespace Backroads
                 var o = All[k];
                 for (int i = 0; i < o.p.Count; i++)
                 {
+                    if (o.span[i] != Span.Ground) continue;
                     float d = Vector2.Distance(c, new Vector2(o.p[i].x, o.p[i].z));
                     if (d < best) { best = d; br = o; bi = i; }
                 }
             }
             if (br == null) return;
-            if (br.span[bi] != Span.Ground) return;
             r.ctrl[ci] = br.p[bi];   // y is pinned to the other road's surface
             if (isStart) r.startJoin = br; else r.endJoin = br;
         }
@@ -243,7 +243,26 @@ namespace Backroads
                 int idx = NearestSample(r, new Vector2(r.ctrl[c].x, r.ctrl[c].z));
                 pinList.Add(new KeyValuePair<int, float>(idx, r.ctrl[c].y));
             }
+            // junctions: where a branch overlaps or meets its parent, sit exactly on the parent's surface
+            foreach (var end in new[] { 0, n - 1 })
+            {
+                Road parent = end == 0 ? r.startJoin : r.endJoin;
+                if (parent == null) continue;
+                int step = end == 0 ? 1 : -1;
+                for (int k = 0, i = end; k < 14 && i >= 0 && i < n; k++, i += step)
+                {
+                    int pj = NearestSample(parent, new Vector2(r.p[i].x, r.p[i].z));
+                    float d = Vector2.Distance(new Vector2(parent.p[pj].x, parent.p[pj].z), new Vector2(r.p[i].x, r.p[i].z));
+                    if (d > parent.halfWidth + 5f) break;
+                    pinList.Add(new KeyValuePair<int, float>(i, parent.p[pj].y));
+                }
+            }
+            // blend each sample toward its nearest pin (one pin per sample, so later pins never pull
+            // earlier pinned samples off their value), then set the pinned samples exactly
             int blendR = R * 2 + 8;
+            var bestK = new int[n];
+            var bestV = new float[n];
+            for (int i = 0; i < n; i++) bestK[i] = int.MaxValue;
             foreach (var pin in pinList)
             {
                 for (int k = -blendR; k <= blendR; k++)
@@ -251,9 +270,13 @@ namespace Backroads
                     int idx = pin.Key + k;
                     if (r.loop) idx = (idx % n + n) % n;
                     else if (idx < 0 || idx >= n) continue;
-                    float w = MathUtil.Smoothstep(blendR, 0f, Mathf.Abs(k));
-                    y[idx] = Mathf.Lerp(y[idx], pin.Value, w);
+                    if (Mathf.Abs(k) < bestK[idx]) { bestK[idx] = Mathf.Abs(k); bestV[idx] = pin.Value; }
                 }
+            }
+            for (int i = 0; i < n; i++)
+                if (bestK[i] != int.MaxValue) y[i] = Mathf.Lerp(y[i], bestV[i], MathUtil.Smoothstep(blendR, 0f, bestK[i]));
+            foreach (var pin in pinList)
+            {
                 fixedIdx[pin.Key] = true;
                 y[pin.Key] = pin.Value;
             }
@@ -265,12 +288,32 @@ namespace Backroads
                 float ya = y[ia], yb = y[ib];
                 for (int k = ia; k <= ib; k++) { y[k] = Mathf.Lerp(ya, yb, (k - ia) / (float)Mathf.Max(1, ib - ia)); fixedIdx[k] = true; }
             }
-            // grade limit
-            float g = r.Grade * Spacing;
-            for (int pass = 0; pass < 3; pass++)
+            // grade limit. Between two fixed anchors the road may need to be steeper than its usual grade
+            // (a pinned tunnel end high above a junction): use the grade those anchors require there,
+            // otherwise the passes below would leave a cliff next to a fixed sample.
+            float g0 = r.Grade * Spacing;
+            var gLocal = new float[n];
+            for (int i = 0; i < n; i++) gLocal[i] = g0;
+            int prevA = -1;
+            for (int i = 0; i < n; i++)
             {
-                for (int i = 1; i < n; i++) if (!fixedIdx[i]) y[i] = Mathf.Clamp(y[i], y[i - 1] - g, y[i - 1] + g);
-                for (int i = n - 2; i >= 0; i--) if (!fixedIdx[i]) y[i] = Mathf.Clamp(y[i], y[i + 1] - g, y[i + 1] + g);
+                if (!fixedIdx[i]) continue;
+                if (prevA >= 0 && i - prevA > 1)
+                {
+                    float need = Mathf.Abs(y[i] - y[prevA]) / (i - prevA) * 1.04f;
+                    if (need > g0) for (int k = prevA + 1; k <= i; k++) gLocal[k] = need;
+                }
+                prevA = i;
+            }
+            for (int pass = 0; pass < 4; pass++)
+            {
+                for (int i = 1; i < n; i++) if (!fixedIdx[i]) y[i] = Mathf.Clamp(y[i], y[i - 1] - gLocal[i], y[i - 1] + gLocal[i]);
+                for (int i = n - 2; i >= 0; i--) if (!fixedIdx[i]) y[i] = Mathf.Clamp(y[i], y[i + 1] - gLocal[i + 1], y[i + 1] + gLocal[i + 1]);
+            }
+            if (System.Environment.GetEnvironmentVariable("BR_DEBUG") == r.name)
+            {
+                foreach (var pin in pinList) System.Console.WriteLine($"pin {pin.Key} -> {pin.Value:0.00}");
+                for (int i = 0; i < 6; i++) System.Console.WriteLine($"y[{i}] = {y[i]:0.00} fixed {fixedIdx[i]}");
             }
             for (int i = 0; i < n; i++) { var p = r.p[i]; p.y = y[i]; r.p[i] = p; }
         }

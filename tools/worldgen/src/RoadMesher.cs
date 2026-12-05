@@ -23,11 +23,77 @@ namespace Backroads
 
         static Vector3 Right(Vector2 d) { return new Vector3(d.y, 0f, -d.x); }
 
+        // per-road junction info, rebuilt for each road in Build
+        static bool[] skipSeg;          // branch segments lying on the parent road's surface
+        static bool[] noSkirtL, noSkirtR;   // parent skirts where a branch meets the road
+
+        static float DistToRoad(Road o, Vector3 p, out int idx)
+        {
+            idx = 0; float best = float.MaxValue;
+            for (int j = 0; j < o.p.Count; j++)
+            {
+                float d = (new Vector2(o.p[j].x - p.x, o.p[j].z - p.z)).sqrMagnitude;
+                if (d < best) { best = d; idx = j; }
+            }
+            return Mathf.Sqrt(best);
+        }
+
+        static void Junctions(Road r)
+        {
+            int n = r.p.Count;
+            skipSeg = new bool[n];
+            noSkirtL = new bool[n];
+            noSkirtR = new bool[n];
+            // as a branch: drop the segments that sit on the parent's lanes
+            foreach (var end in new[] { 0, n - 1 })
+            {
+                Road parent = end == 0 ? r.startJoin : r.endJoin;
+                if (parent == null) continue;
+                int step = end == 0 ? 1 : -1;
+                float edge = parent.halfWidth + (parent.kind == RoadKind.Highway ? 0.9f : 0.2f) - 0.5f;
+                for (int k = 0, i = end; k < 20 && i >= 0 && i < n; k++, i += step)
+                {
+                    int i2 = i + step;
+                    if (i2 < 0 || i2 >= n) break;
+                    float d1 = DistToRoad(parent, r.p[i], out _), d2 = DistToRoad(parent, r.p[i2], out _);
+                    if (d1 < edge && d2 < edge) skipSeg[Mathf.Min(i, i2)] = true;
+                    else break;
+                }
+            }
+            // as a parent: no skirts on the side a branch comes in from
+            foreach (var o in Roads.All)
+            {
+                if (o == r) continue;
+                foreach (var end in new[] { 0, o.p.Count - 1 })
+                {
+                    Road parent = end == 0 ? o.startJoin : o.endJoin;
+                    if (parent != r) continue;
+                    int step = end == 0 ? 1 : -1;
+                    // the branch point where it leaves this road's edge
+                    Vector3 bp = o.p[end];
+                    for (int k = 0, i = end; k < 20 && i >= 0 && i < o.p.Count; k++, i += step)
+                    {
+                        bp = o.p[i];
+                        if (DistToRoad(r, bp, out _) > r.halfWidth + 1.5f) break;
+                    }
+                    float clear = o.halfWidth + 3.5f;
+                    for (int i = 0; i < n; i++)
+                    {
+                        Vector2 a2 = new Vector2(r.p[i].x, r.p[i].z);
+                        if (Vector2.Distance(a2, new Vector2(bp.x, bp.z)) > clear + r.halfWidth + 2f) continue;
+                        float side = Vector2.Dot(new Vector2(bp.x, bp.z) - a2, new Vector2(r.dir[i].y, -r.dir[i].x));
+                        if (side >= 0f) noSkirtR[i] = true; else noSkirtL[i] = true;
+                    }
+                }
+            }
+        }
+
         public static List<RoadPiece> Build(Road r)
         {
             var pieces = new List<RoadPiece>();
             int n = r.p.Count;
             int segs = r.loop ? n : n - 1;
+            Junctions(r);
             const int perPiece = 90;
             var village = Places.Get(PlaceKind.Village);
             for (int start = 0; start < segs; start += perPiece)
@@ -39,6 +105,7 @@ namespace Backroads
                 {
                     int i2 = (i + 1) % n;
                     sum += r.p[i];
+                    if (skipSeg[i]) continue;
                     Segment(r, i, i2, piece);
                     Roadside(r, i, piece, village);
                 }
@@ -133,8 +200,10 @@ namespace Backroads
                 // skirts that tuck into the terrain
                 Color32 sk = r.snowy ? SnowBank : MathUtil.Jitter(r.kind == RoadKind.Highway ? Shoulder : surf, 0.1f, 0.3f);
                 float ed = r.snowy && r.kind == RoadKind.Highway ? 0.28f : -0.04f;
-                mb.QuadW(P(a, ra, -hw - 1.6f, -1.4f), P(b, rb, -hw - 1.6f, -1.4f), P(b, rb, -hw, ed), P(a, ra, -hw, ed), sk);
-                mb.QuadW(P(a, ra, hw, ed), P(b, rb, hw, ed), P(b, rb, hw + 1.6f, -1.4f), P(a, ra, hw + 1.6f, -1.4f), sk);
+                if (!noSkirtL[i] && !noSkirtL[i2])
+                    mb.QuadW(P(a, ra, -hw - 1.6f, -1.4f), P(b, rb, -hw - 1.6f, -1.4f), P(b, rb, -hw, ed), P(a, ra, -hw, ed), sk);
+                if (!noSkirtR[i] && !noSkirtR[i2])
+                    mb.QuadW(P(a, ra, hw, ed), P(b, rb, hw, ed), P(b, rb, hw + 1.6f, -1.4f), P(a, ra, hw + 1.6f, -1.4f), sk);
             }
             if (bridge) BridgeSegment(r, i, a, b, ra, rb, hw, piece);
             mb.glow = 0f; mb.exposure = 255;

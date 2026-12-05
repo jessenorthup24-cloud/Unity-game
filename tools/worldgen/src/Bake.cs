@@ -28,6 +28,43 @@ static class Bake
         var sw = System.Diagnostics.Stopwatch.StartNew();
         World.Generate();
         Console.WriteLine($"world generated {sw.ElapsedMilliseconds} ms");
+        if (Array.IndexOf(args, "--diagnose") >= 0) { Diagnose.Run(); return 0; }
+        if (Array.IndexOf(args, "--tubes") >= 0) { Diagnose.Tubes(); return 0; }
+        int rayI = Array.IndexOf(args, "--ray");
+        if (rayI >= 0)
+        {
+            var o = new Vector3(float.Parse(args[rayI + 1]), float.Parse(args[rayI + 2]), float.Parse(args[rayI + 3]));
+            var d = new Vector3(float.Parse(args[rayI + 4]), float.Parse(args[rayI + 5]), float.Parse(args[rayI + 6])).normalized;
+            float prev = float.NaN;
+            for (float t = 0; t < 80f; t += 0.05f)
+            {
+                var q = o + d * t;
+                float sh = TerrainMesher.SurfaceHeight(q.x, q.z);
+                if (!float.IsNaN(sh) && q.y < sh)
+                {
+                    Console.WriteLine($"under surface at t={t:0.00} {q} surf {sh:0.00} prev surf {prev:0.00}");
+                    TerrainMesher.DebugAt(q.x, q.z);
+                    break;
+                }
+                prev = sh;
+            }
+            return 0;
+        }
+        int atI = Array.IndexOf(args, "--at");
+        if (atI >= 0)
+        {
+            for (int a = atI + 1; a + 1 < args.Length; a += 2)
+            {
+                float x = float.Parse(args[a]), z = float.Parse(args[a + 1]);
+                Console.WriteLine($"== at {x} {z}: ground {World.GroundHeight(x, z):0.0} surface {TerrainMesher.SurfaceHeight(x, z):0.0} nat {World.NaturalHeight(x, z):0.0}");
+                TerrainMesher.DebugAt(x, z);
+                float fx = (x + World.Half) / World.Cell, fz = (z + World.Half) / World.Cell;
+                int ci = (int)fx, cj = (int)fz;
+                for (int k = 0; k < 2; k++) { int ti = (cj * World.N + ci) * 2 + k; Console.WriteLine($"   k={k} clip {(World.HoleClip.TryGetValue(ti, out float yc) ? yc.ToString("0.0") : "-")}"); }
+            }
+            return 0;
+        }
+        if (Array.IndexOf(args, "--floaters") >= 0) { TerrainMesher.DebugFloat = true; for (int cj = 0; cj < World.ChunkCount; cj++) for (int ci = 0; ci < World.ChunkCount; ci++) TerrainMesher.BuildChunk(ci, cj); return 0; }
 
         meshW = new BinaryWriter(File.Create(Path.Combine(outDir, "meshes.bin")));
         colW = new BinaryWriter(File.Create(Path.Combine(outDir, "cols.bin")));

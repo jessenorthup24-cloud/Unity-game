@@ -64,6 +64,13 @@ func go(ids: Array) -> void:
 		g.rig.look_at(c.global_position + Vector3.UP * c.size.y * 0.45)
 		g.rig.fov = 50.0
 		await save(spec.id + "_a")
+		# steer hard left at a stop and look from above: only one set of front wheels may show
+		key(KEY_A, true)
+		await wait(0.7)
+		g.rig.global_position = c.global_position + Vector3.UP * (c.size.z * 1.5 + 2.0) + c.global_basis.z * 0.01
+		g.rig.look_at(c.global_position, -c.global_basis.z)
+		await save(spec.id + "_steer")
+		key(KEY_A, false)
 		g.rig.set_process(true)
 		key(KEY_W, true)
 		key(KEY_A, true)

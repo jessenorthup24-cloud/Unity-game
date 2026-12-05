@@ -121,7 +121,26 @@ namespace Backroads
                         for (int k = 0; k < 2; k++)
                         {
                             World.TriangleVerts(i, j, k, tri);
-                            if (TriInside(t, tri)) World.Hole[(j * World.N + i) * 2 + k] = true;
+                            if (!TriInside(t, tri)) continue;
+                            int ti = (j * World.N + i) * 2 + k;
+                            // a steep cliff triangle that dips into the cave but towers over it keeps its upper
+                            // part; removing it whole leaves a window in the cliff above the rock shell
+                            float yc = float.MinValue, top = Mathf.Max(tri[0].y, Mathf.Max(tri[1].y, tri[2].y));
+                            for (int v = 0; v <= 3; v++)
+                            {
+                                Vector3 q = v < 3 ? tri[v] : (tri[0] + tri[1] + tri[2]) / 3f;
+                                t.Project(new Vector2(q.x, q.z), out float s, out float fy, out float hw, out float c, out int seg);
+                                yc = Mathf.Max(yc, fy + c + t.shell * 0.55f);
+                            }
+                            if (top > yc + 1.2f && !World.Hole[ti])
+                            {
+                                World.HoleClip[ti] = World.HoleClip.TryGetValue(ti, out float old) ? Mathf.Max(old, yc) : yc;
+                            }
+                            else
+                            {
+                                World.Hole[ti] = true;
+                                World.HoleClip.Remove(ti);
+                            }
                         }
             }
         }

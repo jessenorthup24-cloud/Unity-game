@@ -282,6 +282,10 @@ func _build_model(path: String) -> void:
 	found.sort_custom(func(a, b) -> bool: return a.pos.z < b.pos.z)
 	var model_body := body.duplicate() as MeshInstance3D
 	model_body.transform = Transform3D.IDENTITY
+	# the wheels are children of Body in the glb: drop the copies, they get their own steering pivots
+	for c in model_body.get_children():
+		model_body.remove_child(c)
+		c.free()
 	model.add_child(model_body)
 	_apply_materials(model_body)
 	var sag := STATIC_SAG / float(spec.soft)

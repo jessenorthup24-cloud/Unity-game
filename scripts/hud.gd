@@ -276,7 +276,7 @@ func _build_controls() -> void:
 	garage_btn.icon = _car_icon()
 	button(r, true, DARK, 1, 1, bx - gap * 3, by, bs, bs, "camera", "", func() -> void:
 		game.rig.next_mode()
-		show_toast("Camera: " + CameraRig.MODE_NAMES[game.rig.mode], 1.2))
+		show_toast("Camera: " + CameraRig.MODE_NAMES[game.rig.mode] + (". Drag to place it, it stays put" if game.rig.mode == CameraRig.FREE else ""), 1.8 if game.rig.mode == CameraRig.FREE else 1.2))
 	button(r, true, DARK, 1, 0, -150, 480, 110, 110, "horn", "", func() -> void:
 		game.audio.horn()
 		game.ambient.startle(car.global_position, 70.0))
@@ -751,7 +751,7 @@ func _input(event: InputEvent) -> void:
 					open_map()
 			KEY_C:
 				game.rig.next_mode()
-				show_toast("Camera: " + CameraRig.MODE_NAMES[game.rig.mode], 1.2)
+				show_toast("Camera: " + CameraRig.MODE_NAMES[game.rig.mode] + (". Drag to place it, it stays put" if game.rig.mode == CameraRig.FREE else ""), 1.8 if game.rig.mode == CameraRig.FREE else 1.2)
 			KEY_L:
 				car.light_mode = (car.light_mode + 1) % 3
 			KEY_H:
