@@ -11,6 +11,11 @@ config/icon="res://icon.png"
 boot_splash/bg_color=Color(0.09, 0.12, 0.17, 1)
 boot_splash/show_image=false
 run/max_fps=60
+run/flush_stdout_on_print=true
+
+[debug]
+
+file_logging/enable_file_logging=true
 
 [autoload]
 

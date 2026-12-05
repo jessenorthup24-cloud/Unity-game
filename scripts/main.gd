@@ -27,14 +27,27 @@ var _load_text: Label
 var _load_shown := 0.0
 var _warmup := -1.0
 var _discover_timer := 0.0
+var _boot_frames := 0
+var _crash_report := ""
+var _waiting_for_tap := false
+var _play_time := 0.0
+var _trace_ok := false
 var _stuck_timer := 0.0
 var _underwater_timer := 0.0
 
 
 func _ready() -> void:
 	inst = self
+	var prev := CrashTrace.previous()
+	if prev != "":
+		# the last launch never finished starting: go easy on the phone and show what we know
+		Settings.set_v("safe", true)
+		Settings.set_v("hq", false)
+		_crash_report = "Last launch closed during: %s\nStarting in safe mode. Screenshot this for Claude.\n\n%s" % [prev, CrashTrace.previous_log_tail(14)]
+	CrashTrace.mark("boot")
 	_build_loading()
-	ResourceLoader.load_threaded_request(WORLD_PATH, "", true)
+	if _crash_report != "":
+		_show_report()
 
 
 # ------------------------------------------------------------------------------ loading
@@ -90,6 +103,36 @@ func _build_loading() -> void:
 	track.add_child(_load_bar)
 
 
+func _show_report() -> void:
+	var l := Label.new()
+	l.text = _crash_report + "\n\nTap to continue"
+	var ls := LabelSettings.new()
+	ls.font_size = 24
+	ls.font_color = Color(1, 0.85, 0.6)
+	l.label_settings = ls
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.offset_left = 60
+	l.offset_right = -60
+	l.offset_top = 40
+	l.offset_bottom = -40
+	l.name = "Report"
+	var bg: Control = _loading.get_child(0)
+	bg.add_child(l)
+	for c in bg.get_children():
+		if c != l:
+			c.visible = false
+	_waiting_for_tap = true
+
+
+func _input(event: InputEvent) -> void:
+	if _waiting_for_tap and (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey) and event.pressed:
+		_waiting_for_tap = false
+		var bg: Control = _loading.get_child(0)
+		for c in bg.get_children():
+			c.visible = c.name != "Report"
+
+
 func _set_progress(p: float, text: String) -> void:
 	_load_shown = maxf(_load_shown, p)
 	_load_bar.size = Vector2(600.0 * _load_shown, 12)
@@ -99,6 +142,8 @@ func _set_progress(p: float, text: String) -> void:
 
 func _process(dt: float) -> void:
 	if not ready_to_play:
+		if _waiting_for_tap:
+			return
 		if _warmup >= 0.0:
 			# let the renderer compile its pipelines behind the loading screen
 			_warmup += dt
@@ -106,31 +151,34 @@ func _process(dt: float) -> void:
 			if _warmup > 1.5:
 				_finish()
 			return
-		var prog := []
-		var st := ResourceLoader.load_threaded_get_status(WORLD_PATH, prog)
-		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			var p: float = prog[0] if prog.size() > 0 else 0.0
-			var msgs := ["Shaping the island", "Growing the forests", "Painting road lines", "Raising landmarks", "Filling the lakes"]
-			_set_progress(p * 0.8, msgs[mini(int(p * msgs.size()), msgs.size() - 1)])
-		elif st == ResourceLoader.THREAD_LOAD_LOADED:
-			_set_progress(0.82, "Placing the island")
+		_boot_frames += 1
+		if _boot_frames == 3:
+			_set_progress(0.1, "Building the island (a few seconds)")
+		elif _boot_frames == 6:
+			# loaded on the main thread on purpose: physics shapes must not be created from worker threads
 			set_process(false)
 			_setup.call_deferred()
-		else:
-			_load_text.text = "Could not load the island (%d)" % st
 		return
 	_check_discoveries(dt)
 	_check_stuck(dt)
+	if not _trace_ok:
+		_play_time += dt
+		if _play_time > 10.0:
+			_trace_ok = true
+			CrashTrace.mark("ok")
 
 
 func _setup() -> void:
-	await get_tree().process_frame
+	CrashTrace.mark("reading world data")
 	WorldData.load_all()
-	var packed: PackedScene = ResourceLoader.load_threaded_get(WORLD_PATH)
+	CrashTrace.mark("loading the island")
+	var packed: PackedScene = ResourceLoader.load(WORLD_PATH)
+	CrashTrace.mark("placing the island")
 	world = packed.instantiate()
 	add_child(world)
 	_set_progress(0.86, "Starting the engine")
 	await get_tree().process_frame
+	CrashTrace.mark("setting up sky and car")
 
 	# light, sky and fog
 	sun = DirectionalLight3D.new()
@@ -201,11 +249,13 @@ func _setup() -> void:
 	hud.setup(self)
 	hud.visible = false
 	apply_quality()
+	CrashTrace.mark("first frames")
 	_warmup = 0.0
 	set_process(true)
 
 
 func _finish() -> void:
+	CrashTrace.mark("playing")
 	ready_to_play = true
 	hud.visible = true
 	var tw := create_tween()
@@ -218,15 +268,16 @@ func _finish() -> void:
 # ------------------------------------------------------------------------------ quality
 func apply_quality() -> void:
 	var hq: bool = Settings.get_v("hq")
+	var safe: bool = Settings.get_v("safe")
 	var vp := get_viewport()
 	var win := DisplayServer.window_get_size()
 	var short_side := mini(win.x, win.y)
-	var target := 1080 if hq else 900
+	var target := 1080 if hq else (720 if safe else 900)
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = clampf(float(target) / maxf(1.0, short_side), 0.5, 1.0)
-	vp.msaa_3d = Viewport.MSAA_4X if hq else Viewport.MSAA_2X
+	vp.msaa_3d = Viewport.MSAA_DISABLED if safe else (Viewport.MSAA_4X if hq else Viewport.MSAA_2X)
 	if sun != null:
-		sun.directional_shadow_max_distance = 90.0 if hq else 55.0
+		sun.directional_shadow_max_distance = 90.0 if hq else (40.0 if safe else 55.0)
 	RenderingServer.directional_shadow_atlas_set_size(2048 if hq else 1024, true)
 	if runtime != null:
 		runtime.apply_quality()

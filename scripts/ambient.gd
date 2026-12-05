@@ -74,7 +74,7 @@ func _weather(amount: int, life: float, mat: Material, c: Color, s0: float, s1: 
 	m.color_ramp = gt
 	ps.process_material = m
 	add_child(ps)
-	ps.emitting = true
+	ps.emitting = false
 	return ps
 
 
@@ -262,6 +262,9 @@ func _process(dt: float) -> void:
 
 
 func _rate(ps: GPUParticles3D, ratio: float, pos: Vector3) -> void:
+	if Settings.get_v("safe"):
+		ratio = 0.0
+	ps.emitting = ratio > 0.001
 	ps.amount_ratio = clampf(ratio, 0.0, 1.0)
 	ps.global_position = pos
 

@@ -88,7 +88,7 @@ func _process(dt: float) -> void:
 			if on and not L[2]:
 				light.light_energy = L[3] * k
 		for e in emitters:
-			var on: bool = (e[0] as Vector3).distance_squared_to(cp) < 320.0 * 320.0
+			var on: bool = (e[0] as Vector3).distance_squared_to(cp) < 320.0 * 320.0 and not Settings.get_v("safe")
 			if on != e[2]:
 				e[2] = on
 				Emitters.set_on(e[1], on)

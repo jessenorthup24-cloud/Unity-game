@@ -414,7 +414,7 @@ func _build_menu(root: Control) -> void:
 	y -= step
 	_menu_row(left, y, "Skip to morning", func() -> void: game.sky.set_time(7.2))
 	y = -140.0
-	for key in ["tilt", "metric", "hq", "dayspeed", "sound", "haptics"]:
+	for key in ["tilt", "metric", "hq", "dayspeed", "sound", "haptics", "safe"]:
 		var k: String = key
 		_menu_row(right, y, k, func() -> void: _toggle(k))
 		y -= step
@@ -433,7 +433,7 @@ func _toggle(key: String) -> void:
 			Settings.set_v(key, (int(Settings.get_v(key)) + 1) % 3)
 		_:
 			Settings.set_v(key, not Settings.get_v(key))
-	if key == "hq":
+	if key == "hq" or key == "safe":
 		game.apply_quality()
 	if key == "haptics" and Settings.get_v("haptics"):
 		Settings.buzz(50, 0.8)
@@ -448,6 +448,7 @@ func _refresh_menu() -> void:
 		"dayspeed": "Day cycle: " + ["Frozen", "Relaxed (18 min)", "Fast (6 min)"][int(Settings.get_v("dayspeed"))],
 		"sound": "Sound: " + ("On" if Settings.get_v("sound") else "Off"),
 		"haptics": "Vibration: " + ("On" if Settings.get_v("haptics") else "Off"),
+		"safe": "Safe mode: " + ("On" if Settings.get_v("safe") else "Off"),
 	}
 	for k in t:
 		menu_rows[k].text = t[k]
