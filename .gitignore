@@ -7,8 +7,6 @@
 [Bb]uild/
 [Bb]uilds/
 [Mm]emoryCaptures/
-Assets/Scenes/
-Assets/Scenes.meta
 *.csproj
 *.sln
 *.suo

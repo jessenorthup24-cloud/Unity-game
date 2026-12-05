@@ -34,6 +34,18 @@ namespace Backroads.EditorTools
             ConfigurePlayer();
         }
 
+        /// <summary>
+        /// Unity Build Automation (cloud.unity.com) pre-export hook. Put
+        /// <c>Backroads.EditorTools.BuildScript.PreExport</c> in the build target's
+        /// Advanced settings → Script hooks → Pre-export method.
+        /// </summary>
+        public static void PreExport()
+        {
+            Debug.Log("[Backroads] Pre-export: applying Android player settings");
+            EnsureScene();
+            ConfigurePlayer();
+        }
+
         /// <summary>Entry point for CI: -executeMethod Backroads.EditorTools.BuildScript.BuildAndroid</summary>
         public static void BuildAndroid()
         {
@@ -104,11 +116,11 @@ namespace Backroads.EditorTools
             PlayerSettings.SplashScreen.show = false;
             PlayerSettings.SplashScreen.showUnityLogo = false;
 
-            int build = 1;
-            string run = Environment.GetEnvironmentVariable("GITHUB_RUN_NUMBER");
-            if (!string.IsNullOrEmpty(run) && int.TryParse(run, out int rn)) build = rn;
-            PlayerSettings.bundleVersion = "1.0." + build;
-            PlayerSettings.Android.bundleVersionCode = build;
+            // version code = minutes since 2026-01-01, so every build (GitHub or Unity cloud) installs over the last one
+            var now = DateTime.UtcNow;
+            int code = Math.Max(1, (int)(now - new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMinutes);
+            PlayerSettings.bundleVersion = "1." + now.ToString("yyMMdd.HHmm");
+            PlayerSettings.Android.bundleVersionCode = code;
 
             EditorUserBuildSettings.buildAppBundle = false;
             EditorUserBuildSettings.exportAsGoogleAndroidProject = false;

@@ -2,7 +2,8 @@ name: Build Android APK
 
 # Builds the game with Unity 6 (via GameCI) on every push to main and publishes the APK
 # as a GitHub Release, so it can be downloaded straight from a phone.
-# One-time setup: add the UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD repository secrets (see README).
+# Optional: only runs when the UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD secrets exist (see README);
+# otherwise it skips cleanly and Unity Build Automation (cloud.unity.com) does the builds.
 
 on:
   push:
@@ -23,6 +24,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - name: Check Unity license secrets
+        id: secrets
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
@@ -33,11 +35,14 @@ jobs:
           [ -z "$UNITY_EMAIL" ] && missing="$missing UNITY_EMAIL"
           [ -z "$UNITY_PASSWORD" ] && missing="$missing UNITY_PASSWORD"
           if [ -n "$missing" ]; then
-            echo "::error::Missing repository secrets:$missing. Add them under Settings > Secrets and variables > Actions (see README), then re-run this workflow."
-            exit 1
+            echo "::notice::Skipping the GitHub build (no secrets:$missing). Builds run on Unity Build Automation instead - see README."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Free disk space
+        if: steps.secrets.outputs.ok == 'true'
         uses: jlumbroso/free-disk-space@v1.3.1
         with:
           android: true
@@ -49,9 +54,11 @@ jobs:
           swap-storage: false
 
       - name: Checkout
+        if: steps.secrets.outputs.ok == 'true'
         uses: actions/checkout@v4
 
       - name: Cache Unity Library
+        if: steps.secrets.outputs.ok == 'true'
         uses: actions/cache@v4
         with:
           path: Library
@@ -60,6 +67,7 @@ jobs:
             Library-Android-
 
       - name: Build with Unity
+        if: steps.secrets.outputs.ok == 'true'
         uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -74,6 +82,7 @@ jobs:
           versioning: None
 
       - name: Find APK
+        if: steps.secrets.outputs.ok == 'true'
         id: apk
         run: |
           APK=$(find build -name "*.apk" | head -n 1)
@@ -82,12 +91,14 @@ jobs:
           echo "size=$(du -h Backroads.apk | cut -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload build artifact
+        if: steps.secrets.outputs.ok == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Backroads-apk
           path: Backroads.apk
 
       - name: Publish release
+        if: steps.secrets.outputs.ok == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}

@@ -25,25 +25,35 @@ repo has no art assets besides the app icon.
 - Drag anywhere else on screen to look around. Map button under the minimap.
 - Keyboard in the editor: WASD / arrows, Space = drift, C camera, L lights, M map, T time, R reset, Esc menu
 
-## Getting the APK
-Every push to `main` runs **.github/workflows/build-android.yml**, which builds the APK with GameCI and publishes it under
-**Releases** (`https://github.com/jessenorthup24-cloud/Unity-game/releases/latest`). Open that page on your phone,
-tap `Backroads.apk`, and install.
+## Getting the APK (phone only, no PC needed)
+The APK is built in the cloud by **Unity Build Automation**, which signs in with your Unity account, so no license file
+is needed. The free tier (200 build minutes a month) covers several builds.
 
-### One-time setup: Unity license secrets
-Unity needs a (free) Personal license to build. Add three repository secrets under
-**Settings → Secrets and variables → Actions → New repository secret**:
+1. In your phone's browser open **cloud.unity.com** (turn on "Desktop site" in the browser menu) and sign in with your Unity ID.
+2. Create a project called **Backroads**, open it, and go to **DevOps → Build Automation**. Accept the free plan if asked.
+3. Source control: choose **Git** (manual setup) and paste `https://github.com/jessenorthup24-cloud/Unity-game.git`.
+   The repo is public, so it connects without a key or token.
+4. Add a build target: platform **Android**, branch **main**, Unity version **6000.0.64f1** (or the latest 6000.0),
+   project subfolder empty. Leave "Build App Bundle" off and use the default keystore.
+5. In the target's **Advanced settings → Script hooks → Pre-export method** enter
+   `Backroads.EditorTools.BuildScript.PreExport` (this applies IL2CPP/ARM64, landscape, the icon and signing) and save.
+6. Tap **Build**. The first build takes roughly 30–45 minutes; later ones are faster.
+7. When it finishes, open the build in **Build history**, download the `.apk`, open it, and allow
+   "Install unknown apps" for your browser when Android asks.
+
+For updates, start another build from the same target; new builds install over the old one.
+
+### Optional: GitHub Actions builds
+`.github/workflows/build-android.yml` can also build on every push and publish the APK under **Releases**, but it needs a
+Unity license file, which can only be made with Unity Hub on a computer. Without the secrets the workflow skips itself.
+If you ever have a computer handy: install Unity Hub, sign in, **Preferences → Licenses → Add → Get a free personal license**,
+then add these repository secrets under **Settings → Secrets and variables → Actions**:
 
 | Secret | Value |
 | --- | --- |
 | `UNITY_EMAIL` | your Unity account email |
 | `UNITY_PASSWORD` | your Unity account password |
-| `UNITY_LICENSE` | the full contents of your `Unity_lic.ulf` file |
-
-To get `Unity_lic.ulf`: install Unity Hub, sign in, go to **Preferences → Licenses → Add → Get a free personal license**.
-The file is then at `C:\ProgramData\Unity\Unity_lic.ulf` (Windows) or `/Library/Application Support/Unity/Unity_lic.ulf` (Mac).
-Open it in a text editor and paste everything into the secret. Then go to **Actions → Build Android APK → Run workflow**
-(or push any commit). The first build takes ~30–45 minutes.
+| `UNITY_LICENSE` | the full contents of `Unity_lic.ulf` (`C:\ProgramData\Unity\` on Windows, `/Library/Application Support/Unity/` on Mac) |
 
 ### Building locally instead
 Open the folder in Unity Hub with Unity **6000.0.64f1** (Android Build Support module), then use the menu
@@ -54,5 +64,6 @@ Open the folder in Unity Hub with Unity **6000.0.64f1** (Android Build Support m
 - `Assets/Scripts/Mesh` — flat-shaded mesh builder, terrain/props scatter, road/tunnel/landmark geometry
 - `Assets/Scripts/Game` — loader, car physics, camera, sky, HUD/touch controls, audio synthesis, wildlife and weather
 - `Assets/Resources/Shaders` — low-poly lit, water, sky, light halos, particles, light beams
-- `Assets/Editor/BuildScript.cs` — Android settings (IL2CPP, ARM64, landscape) and the build entry point
+- `Assets/Editor/BuildScript.cs` — Android settings (IL2CPP, ARM64, landscape), the cloud pre-export hook and the build entry point
+- `Assets/Scenes/Main.unity` — an empty scene; the game builds itself at startup
 - `Keystore/` — signing key so new builds install over old ones (store/key password `backroads-island`)
