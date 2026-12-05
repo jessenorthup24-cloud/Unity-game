@@ -21,7 +21,7 @@ var _btn_later: Button
 
 
 func _ready() -> void:
-	layer = 50
+	layer = 120   # above the loading screen (100), so it can be tapped while the island loads
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if FileAccess.file_exists("res://build.txt"):
 		current_build = FileAccess.get_file_as_string("res://build.txt").strip_edges().to_int()

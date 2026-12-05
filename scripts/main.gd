@@ -66,6 +66,7 @@ func _build_loading() -> void:
 	add_child(_loading)
 	var bg := ColorRect.new()
 	bg.color = Color(0.09, 0.12, 0.17)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE   # taps go to _input, and to the update panel above
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_loading.add_child(bg)
 	var title := Label.new()
