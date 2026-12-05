@@ -91,6 +91,14 @@ static func _stream(path: String) -> AudioStream:
 	var s: AudioStream = load(path)
 	if s is AudioStreamOggVorbis and path.ends_with("_loop.ogg"):
 		(s as AudioStreamOggVorbis).loop = true
+	elif s is AudioStreamWAV:
+		# Godot 4.5 reads the sample at loop_end before wrapping; keep that inside the buffer
+		# (one sample past the end crashes the Android audio thread)
+		var w := s as AudioStreamWAV
+		if w.loop_mode != AudioStreamWAV.LOOP_DISABLED:
+			var frames := w.data.size() / ((2 if w.format == AudioStreamWAV.FORMAT_16_BITS else 1) * (2 if w.stereo else 1))
+			if w.loop_end >= frames:
+				w.loop_end = frames - 1
 	return s
 
 

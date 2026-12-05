@@ -338,9 +338,17 @@ func save_audio() -> void:
 		w.format = AudioStreamWAV.FORMAT_16_BITS
 		w.mix_rate = rate
 		w.stereo = false
-		w.data = f.get_buffer(n * 2)
+		var pcm := f.get_buffer(n * 2)
 		if loop == 1:
+			# Godot 4.5 reads the sample AT loop_end before wrapping. With loop_end at the last
+			# frame + 1 that is one sample past the buffer: harmless on desktop, but on Android the
+			# big loops sit against a guard page and the audio thread crashes (SIGSEGV in AudioTrack)
+			# the first time a loop wraps. Append a copy of the first sample so that read is real
+			# and the wrap stays seamless.
+			pcm.append(pcm[0])
+			pcm.append(pcm[1])
 			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			w.loop_begin = 0
 			w.loop_end = n
+		w.data = pcm
 		ResourceSaver.save(w, OUT + "audio/" + fn.get_basename() + ".res", ResourceSaver.FLAG_COMPRESS)
