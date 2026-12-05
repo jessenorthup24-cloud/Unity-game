@@ -14,10 +14,11 @@ namespace Backroads
         public MeshBuilder props = new MeshBuilder();     // near detail
         public MeshBuilder propsFar = new MeshBuilder();  // far LOD
         public MeshBuilder propCol = new MeshBuilder();   // trunks & rocks for physics
+        public readonly List<PackInst> inst = new List<PackInst>();   // handcrafted pack items
         public int trees, rocks, small;
     }
 
-    public static class TerrainMesher
+    public static partial class TerrainMesher
     {
         public static ChunkData BuildChunk(int ci, int cj)
         {
@@ -427,6 +428,11 @@ namespace Backroads
             bool snowy = h > snowLine - 8f || w.snow * MathUtil.Smoothstep(300f, 380f, z) > 0.45f;
             bool beach = h < 2.8f && x * x + z * z > 420f * 420f && w.desert < 0.8f;
 
+            if (Pack.Available)
+            {
+                PlacePack(cd, p, n, w, roll, pick, rng, treeOk, snowy, beach, h, x, z);
+                return;
+            }
             // steep ground: rocks only
             if (n.y < 0.72f)
             {

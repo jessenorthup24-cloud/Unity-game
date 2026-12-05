@@ -21,6 +21,7 @@ func run(which: Array) -> void:
 	WorldData.load_all()
 	var world: Node3D = load("res://world/world.scn").instantiate()
 	root.add_child(world)
+	PackLib.spawn_all(world)
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY

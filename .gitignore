@@ -10,3 +10,5 @@ tools/*.jar
 # licensed asset packs: kept out of the public repo, shipped as private_assets.bin (encrypted)
 /vehicles/
 /sfx/
+/packs/
+/animals/

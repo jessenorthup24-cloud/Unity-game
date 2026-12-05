@@ -10,6 +10,9 @@ const OUT := "res://world/"
 
 var meshes := {}
 var shapes := {}
+var pack_meshes := {}
+var pack_info := {}
+var pack_shapes := {}
 var wroot: Node3D
 var mat_world: Material
 var mat_cloud: Material
@@ -31,6 +34,10 @@ func _init() -> void:
 	mat_lake = load("res://materials/lake.tres")
 	read_meshes()
 	read_shapes()
+	pack_meshes = PackLib.load_meshes("res://packs/pack.bin")
+	if FileAccess.file_exists("res://packs/pack.json"):
+		pack_info = JSON.parse_string(FileAccess.get_file_as_string("res://packs/pack.json"))
+	print("pack items: %d" % pack_meshes.size())
 	print("read %d meshes, %d shapes (%d ms)" % [meshes.size(), shapes.size(), Time.get_ticks_msec() - t0])
 	var scene: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(BAKE + "scene.json"))
 	build_world(scene)
@@ -40,6 +47,7 @@ func _init() -> void:
 	err = ResourceSaver.save(ps, OUT + "world.scn", ResourceSaver.FLAG_COMPRESS)
 	print("world.scn saved: %s (%d ms)" % [error_string(err), Time.get_ticks_msec() - t0])
 	save_loose_meshes(scene)
+	save_pack_meshes()
 	save_map()
 	save_icons()
 	save_audio()
@@ -171,6 +179,47 @@ func add_lights(parent: Node, lights: Array) -> void:
 		k += 1
 
 
+## Pack items. MultiMesh data does not survive a headless save, so the node keeps the instance
+## list as metadata and PackLib.spawn() builds the MultiMeshes when the world loads. Exact
+## colliders (collide == 2) are baked here as static bodies.
+func add_pack(parent: Node, inst: Dictionary, nname: String) -> Node3D:
+	var root := Node3D.new()
+	add(parent, root, nname)
+	var items := {}
+	var small: Array[String] = []
+	var bodies: StaticBody3D = null
+	for id in inst.keys():
+		if not pack_meshes.has(id):
+			continue
+		var a: Array = inst[id]
+		items[id] = PackedFloat32Array(a)
+		var kind: String = pack_info.get(id, {}).get("kind", "prop")
+		var m: ArrayMesh = pack_meshes[id]
+		if kind == "grass" or kind == "bush" or (kind == "prop" and m.get_aabb().size.y < 1.5):
+			small.append(id)
+		for i in a.size() / 6:
+			var b := i * 6
+			if int(a[b + 5]) != 2:
+				continue
+			if bodies == null:
+				bodies = body(root, "Bodies", "Concrete")
+			if not pack_shapes.has(id):
+				pack_shapes[id] = m.create_trimesh_shape()
+			var cs := CollisionShape3D.new()
+			cs.shape = pack_shapes[id]
+			cs.transform = Transform3D(Basis(Vector3.UP, a[b + 3]).scaled(Vector3.ONE * a[b + 4]), Vector3(a[b], a[b + 1], a[b + 2]))
+			add(bodies, cs, "%s_%d" % [id, i])
+	root.set_meta("pack_items", items)
+	root.set_meta("pack_small", small)
+	return root
+
+
+func save_pack_meshes() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT + "pack"))
+	for id in pack_meshes.keys():
+		ResourceSaver.save(pack_meshes[id], OUT + "pack/%s.res" % id, ResourceSaver.FLAG_COMPRESS)
+
+
 func structure(parent: Node, o: Dictionary, nname: String) -> void:
 	var n := Node3D.new()
 	add(parent, n, nname)
@@ -180,6 +229,8 @@ func structure(parent: Node, o: Dictionary, nname: String) -> void:
 		trimesh(body(n, "Body", o.surface), o.col)
 	add_boxes(n, o.boxes)
 	add_lights(n, o.lights)
+	if o.has("pack"):
+		add_pack(n, o.pack, "Pack")
 	var k := 0
 	for p in o.parts:
 		var pn := Node3D.new()
@@ -230,6 +281,8 @@ func build_world(s: Dictionary) -> void:
 		var far := mesh_node(cn, c.get("far"), "Far", mat_world, false)
 		if far:
 			far.visible = false
+		if c.has("inst"):
+			add_pack(cn, c.inst, "Pack")
 		if c.has("pcol"):
 			trimesh(body(cn, "Trunks", "Wood"), c.pcol)
 
@@ -244,6 +297,8 @@ func build_world(s: Dictionary) -> void:
 			trimesh(body(rn, "Body", r.surface), r.col)
 		add_boxes(rn, r.boxes)
 		add_lights(rn, r.lights)
+		if r.has("pack"):
+			add_pack(rn, r.pack, "Pack")
 
 	var tubes := add(wroot, Node3D.new(), "Tunnels")
 	k = 0

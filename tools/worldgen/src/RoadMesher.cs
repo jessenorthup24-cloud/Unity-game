@@ -8,6 +8,7 @@ namespace Backroads
         public string name;
         public MeshBuilder render = new MeshBuilder();
         public MeshBuilder col = new MeshBuilder();
+        public readonly List<PackInst> pack = new List<PackInst>();
         public readonly List<ColliderBox> boxes = new List<ColliderBox>();
         public readonly List<LightSpot> lights = new List<LightSpot>();
         public Vector3 center;
@@ -355,13 +356,17 @@ namespace Backroads
                     bool inCanyon = p.x < -110f && p.z > -220f && p.z < -90f;
                     if (!inCanyon && Vector3.Distance(a, b) < 70f)
                     {
-                        Pole(mb, a, r.dir[i]);
+                        bool packPole = Pack.Has("power_pole");
+                        if (packPole) piece.pack.Add(Pack.Make("power_pole", a + new Vector3(0, 0.15f, 0), Mathf.Atan2(r.dir[i].x, r.dir[i].y) * Mathf.Rad2Deg, 1.1f));
+                        else Pole(mb, a, r.dir[i]);
                         piece.boxes.Add(new ColliderBox(a + new Vector3(0, 4.5f, 0), new Vector3(0.4f, 9f, 0.4f), Quaternion.identity));
                         Vector3 rtA = Right(r.dir[i]), rtB = Right(r.dir[j]);
+                        // the pack pole's insulators sit on a 2.4 m crossarm at 9.1 m (side) and the tip (center)
+                        float hs = packPole ? 9.12f : 8.6f, hc = packPole ? 9.25f : 9.2f, lat = packPole ? 0.99f : 0.9f;
                         for (int w = -1; w <= 1; w++)
                         {
-                            Vector3 wa = a + new Vector3(0, w == 0 ? 9.2f : 8.6f, 0) + rtA * (w * 0.9f);
-                            Vector3 wb = b + new Vector3(0, w == 0 ? 9.2f : 8.6f, 0) + rtB * (w * 0.9f);
+                            Vector3 wa = a + new Vector3(0, w == 0 ? hc : hs, 0) + rtA * (w * lat);
+                            Vector3 wb = b + new Vector3(0, w == 0 ? hc : hs, 0) + rtB * (w * lat);
                             Wire(mb, wa, wb, 1.4f);
                         }
                     }

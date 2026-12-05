@@ -174,24 +174,9 @@ namespace Backroads
             {
                 Take(store, 9f);
                 float yaw = FaceRoadYaw(store);
-                var mb = st.mb;
-                mb.SetXform(store, yaw);
-                mb.Box(new Vector3(0, 2.8f, 0), new Vector3(12f, 5.6f, 9f), C(196, 150, 104), C(196, 150, 104), C(196, 150, 104));
-                mb.Box(new Vector3(0, 4.6f, 4.6f), new Vector3(12.4f, 9.2f, 0.4f), C(180, 70, 56), C(180, 70, 56), C(180, 70, 56));
-                mb.Box(new Vector3(0, 3.2f, 6f), new Vector3(12f, 0.2f, 3f), C(90, 70, 50), C(90, 70, 50), C(90, 70, 50));
-                for (int k = -1; k <= 1; k += 2) mb.Box(new Vector3(k * 5.8f, 1.6f, 7.3f), new Vector3(0.2f, 3.2f, 0.2f), White, White, White);
-                mb.Box(new Vector3(0, 0.25f, 6f), new Vector3(12f, 0.5f, 3f), Wood, Wood, Wood);
-                var f = Quaternion.Euler(0, 180, 0);
-                mb.glow = 1f;
-                mb.Panel(new Vector3(-3.5f, 2f, 4.82f), 3f, 2f, WarmWin, f);
-                mb.Panel(new Vector3(3.5f, 2f, 4.82f), 3f, 2f, WarmWin, f);
-                mb.Panel(new Vector3(0, 7.4f, 4.82f), 8f, 1.4f, C(250, 230, 170), f);   // sign board
-                mb.glow = 0f;
-                mb.Panel(new Vector3(0, 1.3f, 4.82f), 1.6f, 2.4f, Door, f);
-                st.boxes.Add(new ColliderBox(mb.X(new Vector3(0, 3f, 0.3f)), new Vector3(12.4f, 6f, 9.6f), mb.Rot));
-                st.lights.Add(new LightSpot { pos = mb.X(new Vector3(0, 3f, 7f)), haloSize = 2f, range = 10f });
-                mb.ResetXform();
-                Car(st, OnGround(store.x + 8f, store.z + 2f), yaw + 90f, C(70, 140, 190));
+                st.Item("cafe", store, yaw, 1f, 2);
+                st.lights.Add(new LightSpot { pos = store + Quaternion.Euler(0, yaw, 0) * new Vector3(0, 3f, 6.2f), haloSize = 2f, range = 10f });
+                st.Item("p_jeep", OnGround(store.x + 9f, store.z + 2f), yaw + 90f);
             }
             // chapel with steeple
             var chapel = At(p, 58f, -46f);
@@ -199,39 +184,14 @@ namespace Backroads
             {
                 Take(chapel, 9f);
                 float yaw = FaceRoadYaw(chapel);
-                var mb = st.mb;
-                mb.SetXform(chapel, yaw);
-                mb.Box(new Vector3(0, 3f, 0), new Vector3(8f, 6f, 13f), White, White, White);
-                mb.Gable(new Vector3(0, 6f, 0), 8f, 13f, 4f, 0.4f, C(80, 86, 100), White);
-                mb.Box(new Vector3(0, 6.5f, 6.4f), new Vector3(3f, 13f, 3f), White, White, White);
-                mb.Cylinder(new Vector3(0, 13f, 6.4f), 2.1f, 0f, 6f, 4, C(80, 86, 100), false, false, Mathf.PI * 0.25f);
-                mb.Box(new Vector3(0, 19.6f, 6.4f), new Vector3(0.18f, 1.4f, 0.18f), C(220, 200, 120), C(220, 200, 120), C(220, 200, 120));
-                mb.Box(new Vector3(0, 19.7f, 6.4f), new Vector3(0.8f, 0.16f, 0.18f), C(220, 200, 120), C(220, 200, 120), C(220, 200, 120));
-                var f = Quaternion.Euler(0, 180, 0);
-                mb.Panel(new Vector3(0, 1.6f, 7.93f), 1.6f, 3f, Door, f);
-                mb.glow = 1f;
-                for (int k = -1; k <= 1; k++) { mb.Panel(new Vector3(4.03f, 3.2f, k * 3.5f), 1f, 2.6f, C(150, 120, 190), Quaternion.Euler(0, -90, 0)); mb.Panel(new Vector3(-4.03f, 3.2f, k * 3.5f), 1f, 2.6f, C(150, 120, 190), Quaternion.Euler(0, 90, 0)); }
-                mb.Panel(new Vector3(0, 9.5f, 7.93f), 1.4f, 1.4f, C(255, 230, 160), f);
-                mb.glow = 0f;
-                st.boxes.Add(new ColliderBox(mb.X(new Vector3(0, 3f, 0.5f)), new Vector3(8.4f, 6f, 15f), mb.Rot));
-                mb.ResetXform();
+                st.Item("chapel", chapel, yaw, 1.15f, 2);
             }
             // water tower
             var wt = At(p, -38f, -78f);
             if (Free(wt, 5f))
             {
                 Take(wt, 5f);
-                var mb = st.mb;
-                for (int k = 0; k < 4; k++)
-                {
-                    float a = k * Mathf.PI * 0.5f + 0.785f;
-                    Vector3 foot = wt + new Vector3(Mathf.Cos(a) * 3.2f, 0, Mathf.Sin(a) * 3.2f);
-                    mb.Beam(foot, wt + new Vector3(Mathf.Cos(a) * 2.2f, 12f, Mathf.Sin(a) * 2.2f), 0.3f, C(110, 112, 118));
-                    st.boxes.Add(new ColliderBox(foot + new Vector3(0, 3f, 0), new Vector3(0.5f, 6f, 0.5f), Quaternion.identity));
-                }
-                mb.Cylinder(wt + new Vector3(0, 12f, 0), 3.6f, 3.6f, 5f, 12, C(170, 196, 210));
-                mb.Cylinder(wt + new Vector3(0, 17f, 0), 3.8f, 0.3f, 2.2f, 12, C(130, 150, 166));
-                mb.Cylinder(wt + new Vector3(0, 11.8f, 0), 3.4f, 3.6f, 0.4f, 12, C(130, 150, 166));
+                st.Item("water_tower", wt, 30f, 1.9f, 1);
             }
             // houses
             int houses = 0;
@@ -240,23 +200,34 @@ namespace Backroads
                 float a = rng.Value() * Mathf.PI * 2f, d = 22f + rng.Value() * 58f;
                 var pos = At(p, Mathf.Cos(a) * d, Mathf.Sin(a) * d);
                 pos.y = G(pos.x, pos.z);
-                float w = 6.5f + rng.Value() * 2.5f, dd = 7f + rng.Value() * 3f;
-                float r = Mathf.Max(w, dd) * 0.75f + 2.5f;
+                string hid = Pack.Pick(rng, "house_a", "house_b", "house_c", "house_e", "house_f", "house_h", "house_i", "townhouse_a");
+                var hs = Pack.Size(hid);
+                float w = hs.x, dd = hs.z;
+                float r = Mathf.Max(w, dd) * 0.62f + 2.5f;
                 if (!Free(pos, r)) continue;
                 if (Mathf.Abs(G(pos.x + 4, pos.z) - G(pos.x - 4, pos.z)) > 1.5f || Mathf.Abs(G(pos.x, pos.z + 4) - G(pos.x, pos.z - 4)) > 1.5f) continue;
                 Take(pos, r);
                 float yaw = FaceRoadYaw(pos);
-                House(st, pos, yaw, w, dd, 3.2f + rng.Value() * 0.8f, rng.Pick(walls), rng.Pick(roofs), rng, true, rng.Chance(0.5f));
-                // picket fence in front + mailbox
+                st.Item(hid, pos - new Vector3(0, 0.15f, 0), yaw, 1f, 2);
                 var q = Quaternion.Euler(0, yaw, 0);
-                Vector3 fl = pos + q * new Vector3(-w * 0.8f, 0, dd * 0.5f + 4f), fr = pos + q * new Vector3(w * 0.8f, 0, dd * 0.5f + 4f);
-                if (Roads.RoadDistAt(fl.x, fl.z) > 1.5f && Roads.RoadDistAt(fr.x, fr.z) > 1.5f) Fence(st.mb, fl, fr, White);
-                Vector3 mbx = pos + q * new Vector3(w * 0.8f + 1.2f, 0, dd * 0.5f + 4.5f); mbx.y = G(mbx.x, mbx.z);
+                st.lights.Add(new LightSpot { pos = pos + q * new Vector3(0.9f, 2.6f, dd * 0.5f + 0.4f), haloSize = 1.0f });
+                // picket fence in front + mailbox
+                for (int k = -2; k <= 2; k++)
+                {
+                    if (k == 0) continue;
+                    Vector3 fp = pos + q * new Vector3(k * 2.1f - Mathf.Sign(k) * 0.4f, 0, dd * 0.5f + 4f);
+                    if (Roads.RoadDistAt(fp.x, fp.z) < 2f) continue;
+                    fp.y = G(fp.x, fp.z);
+                    st.Item(Mathf.Abs(k) == 1 && k < 0 ? "picket_gate" : "picket_fence", fp, yaw, 1f, 0);
+                }
+                Vector3 mbx = pos + q * new Vector3(w * 0.5f + 1.6f, 0, dd * 0.5f + 4.5f); mbx.y = G(mbx.x, mbx.z);
                 st.mb.Box(mbx + new Vector3(0, 0.6f, 0), new Vector3(0.12f, 1.2f, 0.12f), Wood);
                 st.mb.Box(mbx + new Vector3(0, 1.3f, 0), new Vector3(0.3f, 0.3f, 0.5f), rng.Pick(new[] { Red, C(70, 90, 140), Metal }));
-                // yard tree
-                Vector3 yt = pos + q * new Vector3(-w * 0.9f - 2f, 0, -dd * 0.3f); yt.y = G(yt.x, yt.z);
-                if (Free(yt, 2f)) Props.Oak(st.mb, null, null, yt, 0.9f, rng, rng.Chance(0.3f));
+                // yard tree and flowers
+                Vector3 yt = pos + q * new Vector3(-w * 0.5f - 3f, 0, -dd * 0.2f); yt.y = G(yt.x, yt.z);
+                if (Free(yt, 2f)) { st.Item(Pack.Pick(rng, "oak_a", "oak_b", "apple", "oak_e"), yt, rng.Value() * 360f, 1f, 0); st.boxes.Add(new ColliderBox(yt + new Vector3(0, 2f, 0), new Vector3(0.6f, 4f, 0.6f), Quaternion.identity)); }
+                Vector3 fl = pos + q * new Vector3(w * 0.3f, 0, dd * 0.5f + 1.6f); fl.y = G(fl.x, fl.z);
+                st.Item(rng.Chance(0.5f) ? "rose_bush" : "flowers_red", fl, rng.Value() * 360f, 1f, 0);
                 houses++;
             }
             // little park: gazebo + benches + trees
@@ -277,14 +248,36 @@ namespace Backroads
                 {
                     float a = k * 2.1f;
                     Vector3 t = park + new Vector3(Mathf.Cos(a) * 9f, 0, Mathf.Sin(a) * 9f); t.y = G(t.x, t.z);
-                    Props.Oak(mb, null, null, t, 1.1f, rng, k == 1);
+                    st.Item(k == 1 ? "fall_a" : "oak_d", t, rng.Value() * 360f, 1f, 0);
                     st.boxes.Add(new ColliderBox(t + new Vector3(0, 2f, 0), new Vector3(0.8f, 4f, 0.8f), Quaternion.identity));
+                    Vector3 bn = park + new Vector3(Mathf.Cos(a + 1f) * 6.5f, 0, Mathf.Sin(a + 1f) * 6.5f); bn.y = G(bn.x, bn.z);
+                    st.Item("log_bench", bn, -(a + 1f) * Mathf.Rad2Deg, 1f, 0);
                 }
                 st.lights.Add(new LightSpot { pos = park + new Vector3(0, 3f, 0), haloSize = 1.4f, range = 9f });
             }
             // parked cars and hydrants along the street
-            Car(st, OnGround(p.pos.x + 22f, p.pos.y + 14f), 10f, C(196, 60, 50));
-            Car(st, OnGround(p.pos.x - 20f, p.pos.y - 8f), 100f, C(230, 200, 90), true);
+            st.Item("p_tow", OnGround(p.pos.x + 22f, p.pos.y + 14f), 10f);
+            st.Item("p_schoolbus", OnGround(p.pos.x - 20f, p.pos.y - 8f), 100f);
+            // a few bigger town buildings where there is room along the roads
+            string[] civic = { "gas_station", "police", "restaurant", "townhouse_a", "house_g" };
+            int ci = 0;
+            for (int tries = 0; tries < 80 && ci < civic.Length; tries++)
+            {
+                float a = rng.Value() * Mathf.PI * 2f, d = 26f + rng.Value() * 50f;
+                var pos = At(p, Mathf.Cos(a) * d, Mathf.Sin(a) * d);
+                pos.y = G(pos.x, pos.z);
+                var sz = Pack.Size(civic[ci]);
+                float r = Mathf.Max(sz.x, sz.z) * 0.6f + 2f;
+                if (!Free(pos, r)) continue;
+                if (Roads.RoadDistAt(pos.x, pos.z) > r + 14f) continue;   // keep them on the street
+                if (Mathf.Abs(G(pos.x + 5, pos.z) - G(pos.x - 5, pos.z)) > 1.2f || Mathf.Abs(G(pos.x, pos.z + 5) - G(pos.x, pos.z - 5)) > 1.2f) continue;
+                Take(pos, r);
+                float yaw = FaceRoadYaw(pos);
+                st.Item(civic[ci], pos - new Vector3(0, 0.1f, 0), yaw, 1f, 2);
+                st.lights.Add(new LightSpot { pos = pos + Quaternion.Euler(0, yaw, 0) * new Vector3(0, 3.2f, sz.z * 0.5f + 1f), haloSize = 1.8f, range = 10f });
+                if (civic[ci] == "gas_station") st.Item("p_flatbed", pos + Quaternion.Euler(0, yaw, 0) * new Vector3(-sz.x * 0.5f - 4f, 0, 0), yaw);
+                ci++;
+            }
             return st;
         }
 
@@ -348,9 +341,15 @@ namespace Backroads
                 float a = rng.Value() * Mathf.PI * 2f, d = 20f + rng.Value() * 10f;
                 Vector3 q = OnGround(p.pos.x + Mathf.Cos(a) * d, p.pos.y + Mathf.Sin(a) * d);
                 if (Roads.RoadDistAt(q.x, q.z) < 4f) continue;
-                Props.Saguaro(mb, null, null, q, 0.9f, rng);
+                st.Item(Pack.Pick(rng, "cactus_a", "cactus_b", "cactus_c"), q, rng.Value() * 360f, 1.3f + rng.Value() * 0.4f, 0);
                 st.boxes.Add(new ColliderBox(q + new Vector3(0, 2f, 0), new Vector3(0.9f, 4f, 0.9f), Quaternion.identity));
             }
+            var dq = Quaternion.Euler(0, yaw, 0);
+            st.Item("wagon_wheel", c + dq * new Vector3(9.4f, 0.02f, 5.4f), yaw + 8f, 1f, 0);
+            for (int k = 0; k < 2; k++) st.Item("barrel", c + dq * new Vector3(-9.6f, 0, -3f + k * 1.1f), k * 50f, 1f, 1);
+            st.Item("windpump", c + dq * new Vector3(14f, 0, -14f), yaw, 1.1f, 1);
+            st.Item("hitching_post", c + dq * new Vector3(7f, 0, 7.5f), yaw, 1f, 0);
+            for (int k = 0; k < 3; k++) { Vector3 tw = OnGround(p.pos.x + rng.Range(-30f, 30f), p.pos.y + rng.Range(-30f, 30f)); if (Roads.RoadDistAt(tw.x, tw.z) > 3f) st.Item("tumbleweed", tw, rng.Value() * 360f, 1f, 0); }
             return st;
         }
 
@@ -363,28 +362,27 @@ namespace Backroads
             Vector3 c = At(p, 0, 0);
             float yaw = FaceRoadYaw(c);
             var q = Quaternion.Euler(0, yaw, 0);
-            // barn
-            Vector3 barn = c + q * new Vector3(-14f, 0, -6f);
-            mb.SetXform(barn, yaw);
-            mb.Box(new Vector3(0, 3.5f, 0), new Vector3(12f, 7f, 18f), C(176, 50, 40), C(176, 50, 40), C(176, 50, 40));
-            mb.Gable(new Vector3(0, 7f, 0), 12f, 18f, 5.5f, 0.5f, C(70, 70, 76), C(176, 50, 40));
-            var f = Quaternion.Euler(0, 180, 0);
-            // big doors with white X trim
-            mb.Panel(new Vector3(0, 2.6f, 9.02f), 5f, 5.2f, C(150, 40, 34), f);
-            mb.Panel(new Vector3(0, 5.3f, 9.04f), 5.2f, 0.25f, White, f);
-            mb.Panel(new Vector3(-2.5f, 2.6f, 9.04f), 0.25f, 5.2f, White, f);
-            mb.Panel(new Vector3(2.5f, 2.6f, 9.04f), 0.25f, 5.2f, White, f);
-            mb.glow = 1f; mb.Panel(new Vector3(0, 8.5f, 9.03f), 1.4f, 1.4f, WarmWin, f); mb.glow = 0f;
-            st.boxes.Add(new ColliderBox(mb.X(new Vector3(0, 4f, 0)), new Vector3(12.4f, 8f, 18.4f), mb.Rot));
-            st.lights.Add(new LightSpot { pos = mb.X(new Vector3(0, 6f, 9.6f)), haloSize = 1.5f, range = 10f });
-            // silo
-            mb.Cylinder(new Vector3(9f, 0, -4f), 3.2f, 3.2f, 15f, 12, C(200, 204, 208));
-            mb.Cylinder(new Vector3(9f, 15f, -4f), 3.3f, 0.4f, 2.6f, 12, C(130, 140, 150));
-            for (int k = 1; k < 5; k++) mb.Cylinder(new Vector3(9f, k * 3f, -4f), 3.28f, 3.28f, 0.2f, 12, C(150, 154, 160), false);
-            st.boxes.Add(new ColliderBox(mb.X(new Vector3(9f, 7.5f, -4f)), new Vector3(6f, 15f, 6f), mb.Rot));
-            mb.ResetXform();
-            // farmhouse
-            House(st, c + q * new Vector3(16f, 0, 4f), yaw, 9f, 8f, 5.2f, C(240, 236, 220), C(70, 84, 104), rng, true, true);
+            // barn, silo and farmhouse
+            Vector3 barn = c + q * new Vector3(-14f, 0, -6f); barn.y = G(barn.x, barn.z);
+            st.Item("barn", barn - new Vector3(0, 0.1f, 0), yaw, 1.35f, 2);
+            st.lights.Add(new LightSpot { pos = barn + q * new Vector3(0, 6f, 10.4f * 1.35f * 0.5f + 0.6f), haloSize = 1.5f, range = 10f });
+            Vector3 silo = c + q * new Vector3(-4f, 0, -10f); silo.y = G(silo.x, silo.z);
+            st.Item("silo", silo, yaw, 1.3f, 1);
+            Vector3 home = c + q * new Vector3(16f, 0, 4f); home.y = G(home.x, home.z);
+            st.Item("farmhouse_a", home - new Vector3(0, 0.1f, 0), yaw, 1f, 2);
+            st.lights.Add(new LightSpot { pos = home + q * new Vector3(0, 2.6f, 4.4f), haloSize = 1.1f });
+            st.Item("wood_pile", home + q * new Vector3(6.5f, 0, -1f), yaw, 1f, 1);
+            st.Item("scarecrow", c + q * new Vector3(-17f, 0, 30f), yaw + 20f, 1.2f, 0);
+            // crop rows beyond the pasture: corn, wheat and sunflowers on tilled soil
+            for (int row = 0; row < 6; row++)
+                for (int k = 0; k < 9; k++)
+                {
+                    Vector3 cp = c + q * new Vector3(10f + k * 2.2f, 0, 20f + row * 3.2f); cp.y = G(cp.x, cp.z);
+                    if (Roads.RoadDistAt(cp.x, cp.z) < 3f) continue;
+                    string crop = row < 2 ? "corn" : row < 4 ? "wheat" : "sunflower";
+                    st.Item(crop, cp, yaw + rng.Value() * 40f, 0.9f + rng.Value() * 0.25f, 0);
+                    if (k % 2 == 0) st.Item("soil_patch", cp - new Vector3(0, 0.12f, 0), yaw, 0.6f, 0);
+                }
             // windmill with spinning fan
             Vector3 wm = c + q * new Vector3(4f, 0, -20f); wm.y = G(wm.x, wm.z);
             for (int k = 0; k < 4; k++)
@@ -409,21 +407,30 @@ namespace Backroads
             // tail vane
             mb.Box(wm + new Vector3(0, 13.2f, 1.8f), new Vector3(0.08f, 1.2f, 2f), C(200, 60, 50));
             // fences, hay bales, tractor, cows
-            Fence(mb, c + q * new Vector3(-30f, 0, 14f), c + q * new Vector3(-30f, 0, 40f), Wood);
-            Fence(mb, c + q * new Vector3(-30f, 0, 40f), c + q * new Vector3(-4f, 0, 40f), Wood);
-            Fence(mb, c + q * new Vector3(-4f, 0, 40f), c + q * new Vector3(-4f, 0, 22f), Wood);
+            // pasture fence (rails), hay rolls, tractor
+            void Rail(Vector3 a0, Vector3 a1)
+            {
+                Vector3 d = a1 - a0; d.y = 0;
+                int n = Mathf.Max(1, Mathf.RoundToInt(d.magnitude / 2.1f));
+                float fy = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+                for (int k = 0; k < n; k++)
+                {
+                    Vector3 fp = Vector3.Lerp(a0, a1, (k + 0.5f) / n); fp.y = G(fp.x, fp.z);
+                    if (Roads.RoadDistAt(fp.x, fp.z) < 2f) continue;
+                    st.Item("fence_rail", fp, fy + 90f, 1f, 0);
+                }
+                st.boxes.Add(new ColliderBox((a0 + a1) * 0.5f + new Vector3(0, G((a0.x + a1.x) * 0.5f, (a0.z + a1.z) * 0.5f) + 0.6f, 0), new Vector3(0.25f, 1.2f, d.magnitude), Quaternion.Euler(0, fy, 0)));
+            }
+            Rail(c + q * new Vector3(-30f, 0, 14f), c + q * new Vector3(-30f, 0, 40f));
+            Rail(c + q * new Vector3(-30f, 0, 40f), c + q * new Vector3(-4f, 0, 40f));
+            Rail(c + q * new Vector3(-4f, 0, 40f), c + q * new Vector3(-4f, 0, 22f));
             for (int k = 0; k < 7; k++)
             {
                 Vector3 hb = c + q * new Vector3(-36f + k * 3.2f, 0, -18f + (k % 2) * 2f); hb.y = G(hb.x, hb.z);
-                mb.Tube(hb + new Vector3(0, 0.75f, 0) - q * Vector3.forward * 0.7f, hb + new Vector3(0, 0.75f, 0) + q * Vector3.forward * 0.7f, 0.8f, 0.8f, 9, C(226, 196, 110), true);
-                st.boxes.Add(new ColliderBox(hb + new Vector3(0, 0.75f, 0), new Vector3(1.6f, 1.5f, 1.5f), q));
+                st.Item(k % 3 == 2 ? "hay_stack" : "hay_roll", hb, yaw + k * 23f, 1.1f, 1);
             }
             Tractor(st, c + q * new Vector3(2f, 0, 12f), yaw + 40f);
-            for (int k = 0; k < 6; k++)
-            {
-                Vector3 cw = c + q * new Vector3(-26f + rng.Value() * 18f, 0, 18f + rng.Value() * 18f); cw.y = G(cw.x, cw.z);
-                Cow(st, cw, rng.Value() * 360f, rng);
-            }
+            st.Item("p_flatbed", OnGround(c.x + (q * new Vector3(8f, 0, -8f)).x, c.z + (q * new Vector3(8f, 0, -8f)).z), yaw - 70f);
             return st;
         }
 
@@ -521,6 +528,17 @@ namespace Backroads
                 if (Roads.RoadDistAt(q.x, q.z) < 3f) continue;
                 Props.Rock(mb, null, st.col, q, new Vector3(1.6f, 1.1f, 1.4f) * (0.7f + rng.Value()), rng, C(140, 136, 130), false);
             }
+            // a wreck washed up on the nearest stretch of beach, and a lifebuoy by the door
+            for (int k = 0; k < 64; k++)
+            {
+                float a = k * 0.618f * Mathf.PI * 2f, d = 30f + (k % 8) * 6f;
+                Vector3 w = OnGround(c.x + Mathf.Cos(a) * d, c.z + Mathf.Sin(a) * d);
+                if (w.y < 0.3f || w.y > 1.6f || Roads.RoadDistAt(w.x, w.z) < 12f) continue;
+                st.Item("shipwreck_b", w - new Vector3(0, 0.6f, 0), a * Mathf.Rad2Deg + 70f, 1f, 2);
+                st.Item("anchor", OnGround(w.x + 6f, w.z + 3f), 40f, 1.6f, 0);
+                break;
+            }
+            st.Item("lifebuoy", c + new Vector3(0, 1.5f, -3.4f), 0f, 1.2f, 0);
             return st;
         }
 
@@ -535,39 +553,16 @@ namespace Backroads
             Vector2 toLake = (lake.center - p.pos).normalized;
             float yaw = Mathf.Atan2(toLake.x, toLake.y) * Mathf.Rad2Deg;
             mb.SetXform(c, yaw);
-            // log walls (stacked logs)
-            float w = 9f, d = 7f, h = 3.4f;
-            for (int k = 0; k < 8; k++)
-            {
-                float y = 0.5f + k * (h / 8f) + 0.2f;
-                Color32 lc = MathUtil.Jitter(C(132, 92, 58), 0.08f, k * 0.31f % 1f);
-                mb.Box(new Vector3(0, y, d * 0.5f), new Vector3(w + 0.6f, h / 8f, 0.45f), lc, lc, lc);
-                mb.Box(new Vector3(0, y, -d * 0.5f), new Vector3(w + 0.6f, h / 8f, 0.45f), lc, lc, lc);
-                mb.Box(new Vector3(w * 0.5f, y, 0), new Vector3(0.45f, h / 8f, d + 0.6f), lc, lc, lc);
-                mb.Box(new Vector3(-w * 0.5f, y, 0), new Vector3(0.45f, h / 8f, d + 0.6f), lc, lc, lc);
-            }
-            mb.Box(new Vector3(0, 0.25f, 0), new Vector3(w + 1f, 0.5f, d + 1f), Stone, Stone, Stone);
-            mb.Gable(new Vector3(0, h + 0.5f, 0), w + 0.4f, d + 0.4f, 3.6f, 0.7f, C(90, 70, 58), C(132, 92, 58));
-            var f = Quaternion.Euler(0, 180, 0);
-            mb.Panel(new Vector3(0, 1.6f, d * 0.5f + 0.25f), 1.1f, 2.1f, Door, f);
-            mb.glow = 1f;
-            mb.Panel(new Vector3(-2.6f, 2.2f, d * 0.5f + 0.25f), 1.3f, 1.1f, WarmWin, f);
-            mb.Panel(new Vector3(2.6f, 2.2f, d * 0.5f + 0.25f), 1.3f, 1.1f, WarmWin, f);
-            mb.Panel(new Vector3(w * 0.5f + 0.25f, 2.2f, 0), 1.2f, 1.1f, WarmWin, Quaternion.Euler(0, -90, 0));
-            mb.glow = 0f;
-            // stone chimney with smoke
-            mb.Box(new Vector3(-w * 0.5f - 0.6f, 3.2f, 0), new Vector3(1.4f, 6.4f, 1.6f), Stone, Stone, Stone);
-            st.emitters.Add(new Emitter { kind = EmitterKind.Smoke, pos = mb.X(new Vector3(-w * 0.5f - 0.6f, 6.6f, 0)) });
-            // porch
-            mb.Box(new Vector3(0, 0.45f, d * 0.5f + 1.6f), new Vector3(w, 0.3f, 2.6f), Wood, Wood, Wood);
-            mb.Box(new Vector3(-w * 0.45f, 1.9f, d * 0.5f + 2.7f), new Vector3(0.22f, 2.8f, 0.22f), WoodDark, WoodDark, WoodDark);
-            mb.Box(new Vector3(w * 0.45f, 1.9f, d * 0.5f + 2.7f), new Vector3(0.22f, 2.8f, 0.22f), WoodDark, WoodDark, WoodDark);
-            mb.Box(new Vector3(1.8f, 0.95f, d * 0.5f + 1.6f), new Vector3(0.7f, 0.8f, 0.7f), C(150, 60, 50), C(150, 60, 50), C(150, 60, 50));
-            st.boxes.Add(new ColliderBox(mb.X(new Vector3(0, 2.2f, 0.8f)), new Vector3(w + 1f, 4.4f, d + 3f), mb.Rot));
-            st.lights.Add(new LightSpot { pos = mb.X(new Vector3(0, 2.8f, d * 0.5f + 1.2f)), haloSize = 1.3f, range = 9f });
-            // woodpile
-            for (int k = 0; k < 9; k++) mb.Tube(new Vector3(w * 0.5f + 1.2f, 0.3f + (k / 3) * 0.32f, -2f + (k % 3) * 0.34f), new Vector3(w * 0.5f + 2.6f, 0.3f + (k / 3) * 0.32f, -2f + (k % 3) * 0.34f), 0.16f, 0.16f, 5, C(150, 110, 70), true);
+            float w = 9f, d = 7f;
             mb.ResetXform();
+            st.Item("log_cabin", c - new Vector3(0, 0.1f, 0), yaw, 1f, 2);
+            var cq = Quaternion.Euler(0, yaw, 0);
+            st.emitters.Add(new Emitter { kind = EmitterKind.Smoke, pos = c + cq * new Vector3(2.4f, 7.6f, -1.5f) });
+            st.lights.Add(new LightSpot { pos = c + cq * new Vector3(0, 2.8f, 6.6f), haloSize = 1.3f, range = 9f });
+            st.Item("wood_pile", c + cq * new Vector3(7.8f, 0, -2f), yaw + 90f, 1f, 1);
+            st.Item("camp_chair", OnGround((c + cq * new Vector3(-2.5f, 0, 9.5f)).x, (c + cq * new Vector3(-2.5f, 0, 9.5f)).z), yaw + 160f, 1f, 0);
+            st.Item("camp_chair", OnGround((c + cq * new Vector3(-1f, 0, 10f)).x, (c + cq * new Vector3(-1f, 0, 10f)).z), yaw + 200f, 1f, 0);
+            st.Item("firepit", OnGround((c + cq * new Vector3(-1.8f, 0, 12f)).x, (c + cq * new Vector3(-1.8f, 0, 12f)).z), 0f, 1.2f, 0);
             // dock out over the water
             Vector2 dir = toLake;
             Vector2 start = p.pos + dir * 10f;
@@ -593,6 +588,11 @@ namespace Backroads
             boat.mb.Box(new Vector3(0, 0.5f, 0), new Vector3(1.0f, 0.1f, 3.0f), C(150, 110, 70), C(150, 110, 70), C(150, 110, 70));
             boat.mb.Tube(new Vector3(-0.6f, 0.55f, 0.2f), new Vector3(-1.6f, 0.4f, -0.9f), 0.05f, 0.05f, 4, Wood, true);
             st.parts.Add(boat);
+            // canoe pulled up on the shore and a seaplane moored off the end of the dock
+            Vector3 cn = dockStart - df * 3f + dr * 4f; cn.y = G(cn.x, cn.z);
+            st.Item("canoe", cn, Mathf.Atan2(df.x, df.z) * Mathf.Rad2Deg + 20f, 1f, 0);
+            Vector3 sp = dockStart + df * (len + 9f) - dr * 3f; sp.y = lake.level - 0.35f;
+            st.Item("seaplane", sp, Mathf.Atan2(-dr.x, -dr.z) * Mathf.Rad2Deg, 1f, 1);
             return st;
         }
 
@@ -607,35 +607,33 @@ namespace Backroads
             for (int k = 0; k < 10; k++) { float a = k / 10f * Mathf.PI * 2f; mb.Blob(c + new Vector3(Mathf.Cos(a) * 1.1f, 0.15f, Mathf.Sin(a) * 1.1f), new Vector3(0.3f, 0.22f, 0.3f), Stone, rng, 0.3f); }
             for (int k = 0; k < 4; k++) { float a = k * 0.9f; mb.Tube(c + new Vector3(Mathf.Cos(a) * 0.6f, 0.1f, Mathf.Sin(a) * 0.6f), c + new Vector3(-Mathf.Cos(a) * 0.3f, 0.6f, -Mathf.Sin(a) * 0.3f), 0.1f, 0.08f, 5, WoodDark, true); }
             mb.glow = 2.2f; mb.Blob(c + new Vector3(0, 0.25f, 0), new Vector3(0.45f, 0.3f, 0.45f), C(255, 140, 40), rng, 0.3f); mb.glow = 0f;
+            st.Item("campfire", c, 0f, 1.1f, 0);
             st.emitters.Add(new Emitter { kind = EmitterKind.Fire, pos = c + new Vector3(0, 0.3f, 0) });
             st.lights.Add(new LightSpot { pos = c + new Vector3(0, 1f, 0), color = C(255, 150, 60), haloSize = 3f, range = 16f, intensity = 2f, kind = LightKind.Flicker, nightOnly = false });
             // log benches
-            for (int k = 0; k < 3; k++) { float a = k / 3f * Mathf.PI * 2f + 0.5f; Props.Log(mb, c + new Vector3(Mathf.Cos(a) * 3.4f, -0.05f, Mathf.Sin(a) * 3.4f), -a * Mathf.Rad2Deg + 90f, 2.6f, rng); }
+            for (int k = 0; k < 3; k++)
+            {
+                float a = k / 3f * Mathf.PI * 2f + 0.5f;
+                Vector3 lb = c + new Vector3(Mathf.Cos(a) * 3.4f, 0, Mathf.Sin(a) * 3.4f); lb.y = G(lb.x, lb.z);
+                st.Item(k == 1 ? "camp_chair" : "log_bench", lb, -a * Mathf.Rad2Deg - 90f, 1.1f, 0);
+            }
+            st.Item("lantern", c + new Vector3(2f, 0.02f, 1.2f), 0f, 1.4f, 0);
             // tents
-            Color32[] tc = { C(240, 130, 50), C(70, 140, 200), C(120, 180, 80) };
+            string[] tents = { "tent_a", "tent_c", "tent_b" };
             for (int k = 0; k < 3; k++)
             {
                 float a = k / 3f * Mathf.PI * 2f + 1.6f;
                 Vector3 tp = c + new Vector3(Mathf.Cos(a) * 9f, 0, Mathf.Sin(a) * 9f); tp.y = G(tp.x, tp.z);
                 float yaw = Mathf.Atan2(c.x - tp.x, c.z - tp.z) * Mathf.Rad2Deg;
-                mb.SetXform(tp, yaw);
-                mb.Gable(new Vector3(0, 0.05f, 0), 2.6f, 3.2f, 1.9f, 0.05f, tc[k], MathUtil.Jitter(tc[k], 0.3f, 0.2f));
-                mb.Panel(new Vector3(0, 0.6f, 1.62f), 0.9f, 1.0f, C(40, 40, 40), Quaternion.Euler(0, 180, 0));
-                st.boxes.Add(new ColliderBox(mb.X(new Vector3(0, 0.9f, 0)), new Vector3(2.8f, 1.8f, 3.4f), mb.Rot));
-                mb.ResetXform();
+                st.Item(tents[k], tp, yaw, 1f, 1);
+                st.Item("sleeping_bag", tp + Quaternion.Euler(0, yaw, 0) * new Vector3(1.6f, 0.05f, 2.4f), yaw + 80f, 1f, 0);
             }
             // picnic table and a vintage camper
             Vector3 pt = c + new Vector3(5f, 0, -6f); pt.y = G(pt.x, pt.z);
             mb.Box(pt + new Vector3(0, 0.8f, 0), new Vector3(2f, 0.1f, 1f), Wood); mb.Box(pt + new Vector3(0, 0.45f, 0.8f), new Vector3(2f, 0.08f, 0.35f), Wood); mb.Box(pt + new Vector3(0, 0.45f, -0.8f), new Vector3(2f, 0.08f, 0.35f), Wood);
             mb.Box(pt + new Vector3(-0.8f, 0.4f, 0), new Vector3(0.1f, 0.8f, 1.8f), WoodDark); mb.Box(pt + new Vector3(0.8f, 0.4f, 0), new Vector3(0.1f, 0.8f, 1.8f), WoodDark);
             Vector3 cv = c + new Vector3(-10f, 0, -4f); cv.y = G(cv.x, cv.z);
-            mb.SetXform(cv, 30f);
-            mb.Box(new Vector3(0, 1.6f, 0), new Vector3(2.3f, 2.1f, 5f), C(236, 236, 228), C(236, 236, 228), C(236, 236, 228));
-            mb.Box(new Vector3(0, 1.2f, 0), new Vector3(2.32f, 0.5f, 5.02f), C(80, 180, 170), C(80, 180, 170), C(80, 180, 170));
-            mb.Cylinder(new Vector3(0, 2.65f, 0), 1.15f, 1.15f, 0.01f, 8, C(220, 220, 210));
-            mb.glow = 1f; mb.Panel(new Vector3(1.17f, 1.9f, 0.8f), 1.2f, 0.7f, WarmWin, Quaternion.Euler(0, -90, 0)); mb.glow = 0f;
-            mb.ResetXform();
-            st.boxes.Add(new ColliderBox(cv + new Vector3(0, 1.6f, 0), new Vector3(2.4f, 2.4f, 5.2f), Quaternion.Euler(0, 30f, 0)));
+            st.Item("p_rv", cv, 30f, 1f, 1);
             // string lights between trees: a few warm halos
             for (int k = 0; k < 5; k++) st.lights.Add(new LightSpot { pos = c + new Vector3(-6f + k * 3f, 3.2f + Mathf.Sin(k) * 0.2f, 6f), color = C(255, 220, 140), haloSize = 0.8f });
             return st;
@@ -729,14 +727,16 @@ namespace Backroads
             // ski racks
             for (int k = 0; k < 6; k++) mb.Box(new Vector3(-W * 0.5f - 2f, 1f, -4f + k * 0.5f), new Vector3(0.06f, 1.8f, 0.1f), rng.Pick(new[] { Red, C(60, 120, 200), C(240, 200, 60) }));
             mb.ResetXform();
-            // snowman
-            Vector3 sm = c + Quaternion.Euler(0, yaw, 0) * new Vector3(-10f, 0, 14f); sm.y = G(sm.x, sm.z);
-            mb.Blob(sm + new Vector3(0, 0.7f, 0), Vector3.one * 0.8f, Snow, rng, 0.08f);
-            mb.Blob(sm + new Vector3(0, 1.7f, 0), Vector3.one * 0.58f, Snow, rng, 0.08f);
-            mb.Blob(sm + new Vector3(0, 2.45f, 0), Vector3.one * 0.4f, Snow, rng, 0.08f);
-            mb.Cylinder(sm + new Vector3(0, 2.75f, 0), 0.32f, 0.3f, 0.45f, 6, Dark);
-            mb.Tube(sm + new Vector3(0, 2.45f, 0.35f), sm + new Vector3(0, 2.45f, 0.75f), 0.07f, 0f, 4, C(240, 130, 40), false);
-            st.boxes.Add(new ColliderBox(sm + new Vector3(0, 1.2f, 0), new Vector3(1.4f, 2.4f, 1.4f), Quaternion.identity));
+            var lq = Quaternion.Euler(0, yaw, 0);
+            Vector3 sm = c + lq * new Vector3(-10f, 0, 14f); sm.y = G(sm.x, sm.z);
+            st.Item("snowman", sm, yaw, 1.3f, 1);
+            Vector3 xt = c + lq * new Vector3(9f, 0, 14f); xt.y = G(xt.x, xt.z);
+            st.Item("xmas_tree", xt, 0f, 1.5f, 1);
+            st.lights.Add(new LightSpot { pos = xt + new Vector3(0, 4f, 0), color = C(255, 220, 140), haloSize = 2f, nightOnly = true });
+            for (int k = 0; k < 3; k++) { Vector3 sl = c + lq * new Vector3(-6f + k * 1.6f, 0, 12f); sl.y = G(sl.x, sl.z); st.Item("sled", sl, yaw + 90f + k * 8f, 1f, 0); }
+            Vector3 ig = c + lq * new Vector3(-22f, 0, 4f); ig.y = G(ig.x, ig.z);
+            st.Item("igloo", ig - new Vector3(0, 0.2f, 0), yaw + 60f, 1.3f, 2);
+            st.Item("log_pile", c + lq * new Vector3(-W * 0.5f - 2.5f, 0, 4f), yaw, 1f, 1);
             // chairlift up the slope
             Chairlift(st, c + Quaternion.Euler(0, yaw, 0) * new Vector3(14f, 0, -14f), new Vector3(-210f, 0, 560f));
             return st;
@@ -982,6 +982,43 @@ namespace Backroads
             Vector3 sign = OnGround(p.pos.x + 12f, p.pos.y - 6f);
             mb.Box(sign + new Vector3(0, 1f, 0), new Vector3(0.15f, 2f, 0.15f), WoodDark);
             mb.Box(sign + new Vector3(0, 2.1f, 0), new Vector3(1.8f, 0.6f, 0.08f), C(196, 160, 110));
+            // the old mining train on a stretch of track, a water tower and the usual clutter
+            // find a level stretch clear of the mine road for 50 m of track
+            Vector3 t0 = Vector3.zero; float ty = 0f; bool found = false;
+            for (int k = 0; k < 400 && !found; k++)
+            {
+                float a = k * 2.39996f, d = 16f + (k % 20) * 2f;
+                var cand = OnGround(p.pos.x + Mathf.Cos(a) * d, p.pos.y + Mathf.Sin(a) * d);
+                for (int yi = 0; yi < 6 && !found; yi++)
+                {
+                    float yy = yi * 30f;
+                    var qq = Quaternion.Euler(0, yy, 0);
+                    bool ok = true;
+                    float lo = float.MaxValue, hi = float.MinValue;
+                    for (int s2 = -3; s2 <= 3 && ok; s2++)
+                    {
+                        var tp = cand + qq * new Vector3(0, 0, s2 * 8f);
+                        if (Roads.RoadDistAt(tp.x, tp.z) < 7f || TerrainMesher.BehindPortal(tp.x, tp.z) || Tubes.At(new Vector3(tp.x, G(tp.x, tp.z) + 1f, tp.z)) != null) ok = false;
+                        float gy = G(tp.x, tp.z); lo = Mathf.Min(lo, gy); hi = Mathf.Max(hi, gy);
+                    }
+                    if (ok && hi - lo < 1.2f) { t0 = cand; ty = yy; found = true; }
+                }
+            }
+            if (found)
+            {
+                var tq = Quaternion.Euler(0, ty, 0);
+                for (int k = -2; k <= 2; k++) { Vector3 tp = t0 + tq * new Vector3(0, 0, k * 10f); tp.y = G(tp.x, tp.z) + 0.05f; st.Item("rail_track", tp, ty, 1f, 0); }
+                Vector3 loco = t0 + tq * new Vector3(0, 0, 6f); loco.y = G(loco.x, loco.z) + 0.15f;
+                st.Item("locomotive", loco, ty, 1f, 1);
+                Vector3 car = t0 + tq * new Vector3(0, 0, -4f); car.y = G(car.x, car.z) + 0.15f;
+                st.Item("coal_car", car, ty, 1f, 1);
+                Vector3 wt2 = t0 + tq * new Vector3(6f, 0, -12f); wt2.y = G(wt2.x, wt2.z);
+                if (Roads.RoadDistAt(wt2.x, wt2.z) > 5f) st.Item("water_tower", wt2, ty, 1.2f, 1);
+            }
+            st.Item("wagon", OnGround(p.pos.x + 2f, p.pos.y - 12f), 110f, 1f, 1);
+            st.Item("wheelbarrow", OnGround(p.pos.x + 5f, p.pos.y - 4f), 70f, 1f, 0);
+            for (int k = 0; k < 3; k++) st.Item("barrel", OnGround(p.pos.x + 9f + k * 1f, p.pos.y + 6f + (k % 2) * 0.9f), k * 40f, 1f, 1);
+            st.Item("wagon_wheel", OnGround(p.pos.x + 7f, p.pos.y + 9f), 80f, 1f, 0);
             return st;
         }
 

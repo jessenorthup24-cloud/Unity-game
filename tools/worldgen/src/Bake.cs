@@ -26,10 +26,19 @@ static class Bake
         outDir = args.Length > 0 ? args[0] : ".bake";
         Directory.CreateDirectory(outDir);
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        Pack.Load(Path.Combine("packs", "pack.json"));
         World.Generate();
         Console.WriteLine($"world generated {sw.ElapsedMilliseconds} ms");
         if (Array.IndexOf(args, "--diagnose") >= 0) { Diagnose.Run(); return 0; }
         if (Array.IndexOf(args, "--tubes") >= 0) { Diagnose.Tubes(); return 0; }
+        if (Array.IndexOf(args, "--counts") >= 0)
+        {
+            int tr = 0, ro = 0, sm = 0; long nv = 0, fv = 0;
+            for (int cj = 0; cj < World.ChunkCount; cj++) for (int ci = 0; ci < World.ChunkCount; ci++)
+            { var cd = TerrainMesher.BuildChunk(ci, cj); tr += cd.trees; ro += cd.rocks; sm += cd.small; nv += cd.props.VertexCount; fv += cd.propsFar.VertexCount; }
+            Console.WriteLine($"trees {tr} rocks {ro} small {sm} near verts {nv} far verts {fv} chunks {World.ChunkCount * World.ChunkCount}");
+            return 0;
+        }
         int rayI = Array.IndexOf(args, "--ray");
         if (rayI >= 0)
         {
@@ -89,6 +98,7 @@ static class Bake
                 if (cd.props.VertexCount > 0) c["props"] = Mesh("props_" + id, cd.props);
                 if (cd.propsFar.VertexCount > 0) c["far"] = Mesh("far_" + id, cd.propsFar);
                 if (cd.propCol.VertexCount > 0) c["pcol"] = Col("pcol_" + id, cd.propCol);
+                if (cd.inst.Count > 0) c["inst"] = PackList(cd.inst);
                 chunks.Add(c);
             }
         scene["chunks"] = chunks;
@@ -108,6 +118,7 @@ static class Bake
                 o["surface"] = r.Surface.ToString();
                 o["boxes"] = Boxes(pc.boxes);
                 o["lights"] = Lights(pc.lights);
+                if (pc.pack.Count > 0) o["pack"] = PackList(pc.pack);
                 allLights.AddRange(pc.lights);
                 roads.Add(o);
             }
@@ -175,6 +186,19 @@ static class Bake
         Icons.WriteAll(Path.Combine(outDir, "icons"));
         Console.WriteLine($"done {sw.ElapsedMilliseconds} ms");
         return 0;
+    }
+
+    /// <summary>Pack instances grouped by item: [x, y, z, yaw (Godot radians), scale, collide] per instance, Godot space.</summary>
+    static Dictionary<string, List<float>> PackList(List<PackInst> list)
+    {
+        var d = new Dictionary<string, List<float>>();
+        foreach (var it in list)
+        {
+            if (!d.TryGetValue(it.id, out var l)) d[it.id] = l = new List<float>();
+            l.Add(R(it.pos.x)); l.Add(R(it.pos.y)); l.Add(R(-it.pos.z));
+            l.Add(R(-it.yaw * Mathf.Deg2Rad)); l.Add(R(it.scale)); l.Add(it.collide);
+        }
+        return d;
     }
 
     static string Slug(string s)
@@ -261,6 +285,7 @@ static class Bake
         o["surface"] = surface;
         o["boxes"] = Boxes(st.boxes);
         o["lights"] = Lights(st.lights);
+        if (st.pack.Count > 0) o["pack"] = PackList(st.pack);
         var parts = new List<object>();
         int pi = 0;
         foreach (var p in st.parts)

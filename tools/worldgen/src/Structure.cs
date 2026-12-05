@@ -61,7 +61,18 @@ namespace Backroads
         public readonly List<Part> parts = new List<Part>();
         public readonly List<Emitter> emitters = new List<Emitter>();
         public Vector3? iceDisk;   // frozen lake surface (center, radius in y)
+        public readonly List<PackInst> pack = new List<PackInst>();
         public Structure(string n) { name = n; }
+
+        /// <summary>Places a pack item (pos = bottom center on the ground, yaw with local +z as the front).
+        /// collide: 0 none, 1 box, 2 exact mesh collider.</summary>
+        public PackInst Item(string id, Vector3 pos, float yawFrontZ, float scale = 1f, int collide = 1)
+        {
+            var it = Pack.Make(id, pos, yawFrontZ, scale, collide);
+            pack.Add(it);
+            if (collide == 1) boxes.Add(Pack.Box(it));
+            return it;
+        }
 
         /// <summary>Box mesh + matching collider in one call (local coords of the builder transform).</summary>
         public void SolidBox(Vector3 c, Vector3 size, Color32 top, Color32 side)

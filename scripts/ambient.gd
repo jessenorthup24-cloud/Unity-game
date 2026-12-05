@@ -1,6 +1,7 @@
 class_name Ambient
 extends Node3D
-## Life around the player: circling birds and coastal gulls, grazing deer that bolt from the car,
+## Life around the player: circling birds and coastal gulls, animals (deer, foxes, wolves, farm
+## animals and dogs from the animated pack) that graze, wander and bolt from the car,
 ## tumbleweeds in the desert, and weather particles (snow, fireflies, blowing sand, falling leaves).
 
 const WIND := Vector2(0.86, -0.5)
@@ -8,7 +9,9 @@ const WIND := Vector2(0.86, -0.5)
 var car: Car
 var cam: Camera3D
 var flocks: Array = []   # {birds: [[node, wl, wr, phase]], center, radius, height, ang, ang_speed, gulls}
-var deer: Array = []     # {node, legs, head, home, heading, speed, timer, phase, state}
+var deer: Array = []     # procedural fallback deer: {node, legs, head, home, heading, speed, timer, phase, state}
+var animals: Array = []  # {a: Animals.Animal, home, heading, speed, timer, state, run, wild, on}
+var use_pack_animals := false
 var weeds: Array[RigidBody3D] = []
 var snow: GPUParticles3D
 var fireflies: GPUParticles3D
@@ -22,8 +25,13 @@ func _ready() -> void:
 	_world_mat = load("res://materials/world.tres")
 	for i in 4:
 		flocks.append(_make_flock(i >= 3))
-	for i in 6:
-		deer.append(_make_deer(i))
+	use_pack_animals = Animals.available("Deer")
+	if use_pack_animals:
+		for i in 9:
+			animals.append({"a": null, "home": Vector3.ZERO, "heading": 0.0, "speed": 0.0, "timer": 0.0, "state": 0, "run": 8.0, "wild": true, "on": false})
+	else:
+		for i in 6:
+			deer.append(_make_deer(i))
 	for i in 7:
 		weeds.append(_make_weed(i))
 	var dust: Material = load("res://materials/dust.tres")
@@ -158,6 +166,16 @@ func startle(pos: Vector3, radius: float) -> void:
 	for d in deer:
 		if d.node.visible and d.node.global_position.distance_squared_to(pos) < radius * radius:
 			_flee(d, pos)
+	for an in animals:
+		if an.on and an.a.node.global_position.distance_squared_to(pos) < radius * radius:
+			_flee_animal(an, pos)
+
+
+func _flee_animal(an: Dictionary, from: Vector3) -> void:
+	var away: Vector3 = an.a.node.global_position - from
+	an.heading = atan2(away.x, away.z) + deg_to_rad(randf_range(-30, 30))
+	an.state = 2
+	an.timer = randf_range(3, 5) if an.wild else randf_range(1.5, 2.5)
 
 
 func _flee(d: Dictionary, from: Vector3) -> void:
@@ -242,6 +260,7 @@ func _process(dt: float) -> void:
 			d.legs[k].rotation.x = deg_to_rad(-(swing if (k == 0 or k == 3) else -swing))
 		var head_down := 55.0 + sin(t * 1.5 + d.phase) * 6.0 if d.state == 0 else (-10.0 if d.state == 2 else 0.0)
 		d.head.rotation.x = lerpf(d.head.rotation.x, deg_to_rad(-head_down), clampf(dt * 3.0, 0.0, 1.0))
+	_update_animals(dt, cp)
 	# tumbleweeds roll downwind and bounce
 	for wd in weeds:
 		if not wd.visible:
@@ -285,6 +304,7 @@ func _relocate_all(cp: Vector3) -> void:
 				c = Vector3(cc.x, 0, cc.y)
 		c.y = maxf(WorldData.ground_height(c.x, c.z), 0.0)
 		f.center = c
+	_relocate_animals(cp)
 	# deer graze in forests and pine hills
 	for d in deer:
 		var node: Node3D = d.node
@@ -321,3 +341,123 @@ func _relocate_all(cp: Vector3) -> void:
 			wd.global_position = Vector3(x, WorldData.ground_height(x, z) + 1.0, z)
 			wd.linear_velocity = Vector3(WIND.x, 0, WIND.y) * 4.0
 			break
+
+
+# ------------------------------------------------------------------ animated animals
+func _update_animals(dt: float, cp: Vector3) -> void:
+	for an in animals:
+		if not an.on:
+			continue
+		var a: Animals.Animal = an.a
+		var node := a.node
+		var dist := (cp - node.global_position).length()
+		var scare := (28.0 + absf(car.speed) * 1.2) if an.wild else (7.0 + absf(car.speed) * 0.4)
+		if an.state != 2 and dist < scare and (an.wild or absf(car.speed) > 2.0):
+			_flee_animal(an, cp)
+		an.timer -= dt
+		if an.timer <= 0.0:
+			if an.state == 2:
+				an.state = 0
+				an.timer = randf_range(3, 7)
+			else:
+				an.state = 1 if an.state == 0 else 0
+				an.timer = randf_range(3, 8) if an.state == 0 else randf_range(2, 6)
+				an.heading += deg_to_rad(randf_range(-80, 80))
+		var to_home: Vector3 = an.home - node.global_position
+		to_home.y = 0.0
+		if to_home.length() > (60.0 if an.wild else 25.0) and an.state != 2:
+			an.heading = atan2(to_home.x, to_home.z)
+			an.state = 1
+		var target_speed: float = an.run if an.state == 2 else (1.3 if an.state == 1 else 0.0)
+		an.speed = move_toward(an.speed, target_speed, dt * (14.0 if an.state == 2 else 3.0))
+		var fwd := Vector3(sin(an.heading), 0, cos(an.heading))
+		var np: Vector3 = node.global_position + fwd * an.speed * dt
+		if WorldData.road_dist(np.x, np.z) < 0.0 and an.state != 2:
+			an.heading += deg_to_rad(120.0) * dt
+		np.y = WorldData.ground_height(np.x, np.z)
+		if np.y < WorldData.water_level_at(np.x, np.z):
+			an.heading += PI
+			np = node.global_position
+		node.global_position = np
+		node.rotation.y = lerp_angle(node.rotation.y, an.heading, clampf(dt * 5.0, 0.0, 1.0))
+		if an.speed > an.run * 0.45:
+			a.play("Gallop", 0.2, clampf(an.speed / an.run, 0.6, 1.4))
+		elif an.speed > 0.15:
+			a.play("Walk", 0.3, clampf(an.speed / 1.3, 0.5, 1.6))
+		else:
+			a.play(an.get("idle", "Idle"), 0.5, 1.0)
+
+
+func _pick_species(x: float, z: float) -> Array:
+	## [species list, herd size, wild]
+	var p := Vector3(x, 0, z)
+	for pl in WorldData.places:
+		var d := Vector2(pl.x - x, pl.z - z).length()
+		if pl.kind == "Farm" and d < 160.0:
+			return [["Cow", "Cow", "Bull", "Horse", "Horse_White", "Donkey", "Alpaca"], 4, false]
+		if pl.kind in ["Village", "Campsite", "Cabin", "SkiLodge"] and d < pl.radius + 40.0:
+			return [["Husky", "ShibaInu"] if pl.kind != "SkiLodge" else ["Husky"], 1, false]
+	var w := WorldData.weights(x, z)
+	if w[0] > 0.55:
+		return [["Donkey", "Fox"], 2, true]
+	if w[5] > 0.45 or WorldData.ground_height(x, z) > WorldData.snow_line(z) - 10.0:
+		return [["Wolf", "Wolf", "Stag"], 3, true]
+	if w[3] + w[4] > 0.5:
+		return [["Deer", "Deer", "Stag", "Fox"], 3, true]
+	if w[2] > 0.4:
+		return [["Horse", "Cow", "Alpaca"], 2, false]
+	return [["Deer", "Fox", "Horse"], 2, true]
+
+
+func _relocate_animals(cp: Vector3) -> void:
+	# keep herds within a few hundred metres; respawn the ones left behind
+	var free: Array = []
+	for an in animals:
+		if an.on and an.a.node.global_position.distance_squared_to(cp) < 260.0 * 260.0:
+			continue
+		if an.on:
+			an.a.node.queue_free()
+			an.on = false
+			an.a = null
+		free.append(an)
+	if free.size() < 3:
+		return
+	for tries in 8:
+		var o := Vector2.from_angle(randf() * TAU) * randf_range(70, 170)
+		var x := cp.x + o.x
+		var z := cp.z + o.y
+		if not WorldData.in_world(x, z, 20.0):
+			continue
+		var h := WorldData.ground_height(x, z)
+		if h < WorldData.water_level_at(x, z) + 1.0 or WorldData.road_dist(x, z) < 8.0 or WorldData.tube_at(Vector3(x, h + 1.0, z)) != null:
+			continue
+		var pick := _pick_species(x, z)
+		var list: Array = pick[0]
+		var n: int = mini(pick[1], free.size())
+		for k in n:
+			var an: Dictionary = free[k]
+			var sp: String = list[randi() % list.size()]
+			if not Animals.available(sp):
+				continue
+			var a := Animals.make(sp)
+			add_child(a.node)
+			var off := Vector2.from_angle(randf() * TAU) * randf_range(1.5, 6.0)
+			var px := x + off.x
+			var pz := z + off.y
+			a.node.global_position = Vector3(px, WorldData.ground_height(px, pz), pz)
+			an.a = a
+			an.on = true
+			an.home = Vector3(x, h, z)
+			an.heading = randf() * TAU
+			a.node.rotation.y = an.heading
+			an.state = 0
+			an.timer = randf_range(1, 6)
+			an.speed = 0.0
+			an.wild = pick[2]
+			an.run = Animals.SPECIES.get(sp, {}).get("run", 8.0)
+			an.idle = ["Eating", "Idle", "Idle_2", "Idle_Headlow", "Idle_2_HeadLow"][randi() % 5]
+			if not a.has(an.idle):
+				an.idle = "Idle"
+			if a.player:
+				a.player.seek(randf() * 2.0, true)
+		return

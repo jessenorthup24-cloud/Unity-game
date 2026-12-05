@@ -17,8 +17,11 @@ var _lod_timer := 0.0
 
 func setup(w: Node3D) -> void:
 	world = w
+	var t0 := Time.get_ticks_msec()
+	var n := PackLib.spawn_all(w)
+	print("pack items placed: %d (%d ms)" % [n, Time.get_ticks_msec() - t0])
 	for c in w.get_node("Terrain").get_children():
-		chunks.append([c.get_meta("center"), c.get_node_or_null("Near"), c.get_node_or_null("Far"), -1])
+		chunks.append([c.get_meta("center"), c.get_node_or_null("Near"), c.get_node_or_null("Far"), -1, c.get_node_or_null("Pack")])
 	for p in get_tree().get_nodes_in_group("parts"):
 		spinners.append([p, (p.get_meta("axis") as Vector3).normalized(), p.get_meta("speed"), p.get_meta("anim"), p.position, randf() * 10.0])
 	for p in get_tree().get_nodes_in_group("chairlifts"):
@@ -79,6 +82,8 @@ func _process(dt: float) -> void:
 				c[1].visible = st == 0
 			if c[2]:
 				c[2].visible = st == 1
+			if c[4]:
+				c[4].visible = st == 0
 		for L in lamps:
 			var light: OmniLight3D = L[0]
 			var in_range := light.global_position.distance_squared_to(cp) < 220.0 * 220.0
