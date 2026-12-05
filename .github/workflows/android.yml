@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GODOT_VERSION: "4.5.1"
+  GODOT_VERSION: "4.5.2"
 
 jobs:
   build:

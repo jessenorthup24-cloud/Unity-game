@@ -1,6 +1,12 @@
 // Gradient sky with sun disc, sunset glow, moon with a phase and twinkling stars.
 shader_type sky;
 
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+#define GAMMA_TO_LIN(c) (c)
+#else
+#define GAMMA_TO_LIN(c) pow(c, vec3(2.2))
+#endif
+
 global uniform vec4 br_sky_top;
 global uniform vec4 br_sky_horizon;
 global uniform vec4 br_sky_ground;
@@ -47,5 +53,5 @@ void sky() {
 			col += vec3(0.18, 0.2, 0.32) * milky * br_stars * 0.35 * clamp(h * 3.0, 0.0, 1.0);
 		}
 	}
-	COLOR = pow(max(col, vec3(0.0)), vec3(2.2));
+	COLOR = GAMMA_TO_LIN(max(col, vec3(0.0)));
 }

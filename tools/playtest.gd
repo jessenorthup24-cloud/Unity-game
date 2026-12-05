@@ -10,6 +10,7 @@ func _initialize() -> void:
 	if args.size() > 0:
 		out = args[0]
 	DirAccess.make_dir_recursive_absolute(out)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://startup_trace.txt"))
 	go()
 
 

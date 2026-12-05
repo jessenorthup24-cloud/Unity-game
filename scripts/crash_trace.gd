@@ -13,12 +13,19 @@ static func previous() -> String:
 	return "" if s == "ok" or s == "" else s
 
 
+## Seconds of play recorded in a heartbeat like "playing 42s near ...".
+static func seconds_in(stage: String) -> int:
+	var parts := stage.split(" ")
+	return parts[1].trim_suffix("s").to_int() if parts.size() > 1 else 0
+
+
 static func mark(stage: String) -> void:
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f != null:
 		f.store_string(stage)
 		f.close()
-	print("[trace] ", stage)
+	if not stage.begins_with("playing "):
+		print("[trace] ", stage)
 
 
 ## Last lines of the previous run's log (Godot keeps rotated logs in user://logs).

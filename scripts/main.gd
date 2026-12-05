@@ -31,7 +31,7 @@ var _boot_frames := 0
 var _crash_report := ""
 var _waiting_for_tap := false
 var _play_time := 0.0
-var _trace_ok := false
+var _beat := 0.0
 var _stuck_timer := 0.0
 var _underwater_timer := 0.0
 
@@ -40,10 +40,13 @@ func _ready() -> void:
 	inst = self
 	var prev := CrashTrace.previous()
 	if prev != "":
-		# the last launch never finished starting: go easy on the phone and show what we know
-		Settings.set_v("safe", true)
-		Settings.set_v("hq", false)
-		_crash_report = "Last launch closed during: %s\nStarting in safe mode. Screenshot this for Claude.\n\n%s" % [prev, CrashTrace.previous_log_tail(14)]
+		# the last launch died: show what we know, and go easy on the phone if it died early
+		var early := not prev.begins_with("playing") or CrashTrace.seconds_in(prev) < 90
+		if early:
+			Settings.set_v("safe", true)
+			Settings.set_v("hq", false)
+		_crash_report = "Last launch closed during: %s\n%sScreenshot this for Claude.\n\n%s" % [
+			prev, "Starting in safe mode. " if early else "", CrashTrace.previous_log_tail(14)]
 	CrashTrace.mark("boot")
 	_build_loading()
 	if _crash_report != "":
@@ -161,11 +164,13 @@ func _process(dt: float) -> void:
 		return
 	_check_discoveries(dt)
 	_check_stuck(dt)
-	if not _trace_ok:
-		_play_time += dt
-		if _play_time > 10.0:
-			_trace_ok = true
-			CrashTrace.mark("ok")
+	# heartbeat: if the game dies, the next launch reports when and where
+	_play_time += dt
+	_beat -= dt
+	if _beat <= 0.0:
+		_beat = 3.0
+		CrashTrace.mark("playing %ds near %s (%d fps, %d MB)" % [int(_play_time), WorldData.area_name(car.global_position),
+			Engine.get_frames_per_second(), int(OS.get_static_memory_usage() / 1048576)])
 
 
 func _setup() -> void:
@@ -371,6 +376,8 @@ func _check_stuck(dt: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		CrashTrace.mark("ok")
+		_beat = 3.0
 		if sky != null:
 			Settings.set_time(sky.time_of_day)
 		Settings.save()

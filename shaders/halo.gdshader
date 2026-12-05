@@ -7,6 +7,7 @@ render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabl
 
 uniform float intensity = 1.0;
 varying vec3 v_col;
+varying float v_k;
 
 void vertex() {
 	vec3 vc = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -25,12 +26,13 @@ void vertex() {
 	vc += normalize(-vc) * min(size * 0.8, dist * 0.5);
 	POSITION = PROJECTION_MATRIX * vec4(vc, 1.0);
 	float fade = 1.0 - clamp((dist - br_fog_params.y * 0.9) / 400.0, 0.0, 1.0);
-	v_col = to_lin(COLOR.rgb) * (k * intensity * fade);
+	v_col = COLOR.rgb;
+	v_k = k * intensity * fade;
 }
 
 void fragment() {
 	float r = length(UV);
 	float a = clamp(1.0 - r, 0.0, 1.0);
 	a = a * a * 0.6 + pow(a, 8.0) * 1.2;
-	ALBEDO = v_col * a;
+	ALBEDO = glow_out(v_col, v_k * a);
 }

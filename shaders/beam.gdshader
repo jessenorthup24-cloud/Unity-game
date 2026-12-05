@@ -23,5 +23,5 @@ void vertex() {
 void fragment() {
 	float a = 1.0 - v_t;
 	a = a * a * (0.3 + 0.7 * v_facing);
-	ALBEDO = to_lin(COLOR.rgb * beam_color.rgb) * a * (intensity + night_boost * br_night);
+	ALBEDO = glow_out(COLOR.rgb * beam_color.rgb, a * (intensity + night_boost * br_night));
 }

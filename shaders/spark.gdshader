@@ -1,5 +1,11 @@
 // Additive glowing billboard particles (fire, embers, fireflies).
 shader_type spatial;
+
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+#define GLOW_OUT(c, k) ((c) * pow(max(k, 0.0), 1.0 / 2.2))
+#else
+#define GLOW_OUT(c, k) (pow(c, vec3(2.2)) * (k))
+#endif
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabled;
 
 uniform float soft = 0.5;
@@ -15,5 +21,5 @@ void vertex() {
 void fragment() {
 	float r = length(UV * 2.0 - 1.0);
 	float a = clamp((1.0 - r) / soft, 0.0, 1.0);
-	ALBEDO = pow(v_col.rgb, vec3(2.2)) * v_col.a * a;
+	ALBEDO = GLOW_OUT(v_col.rgb, v_col.a * a);
 }
