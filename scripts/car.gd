@@ -378,8 +378,14 @@ func _build_model(path: String) -> void:
 		var w := n as MeshInstance3D
 		var idx := w.name.trim_prefix("Wheel_")
 		var fix := inst.find_child("WheelFix_" + idx, true, false) as MeshInstance3D
-		var wa := w.mesh.get_aabb()
-		found.append({"node": w, "fix": fix, "pos": w.position, "r": wa.size.y * 0.5, "w": wa.size.x})
+		# some models are posed with the front wheels turned: straighten the meshes so they spin
+		# true about the axle instead of wobbling like a bent rim
+		var yaw := _wheel_yaw(w.mesh)
+		var wmesh: Mesh = _turned(w, yaw)
+		var fmesh: Mesh = _turned(fix, yaw) if fix != null else null
+		var wa := wmesh.get_aabb()
+		found.append({"node": w, "fix": fix, "mesh": wmesh, "fix_mesh": fmesh, "pos": w.position,
+			"r": wa.size.y * 0.5, "w": wa.size.x})
 	found.sort_custom(func(a, b) -> bool: return a.pos.z < b.pos.z)
 	var model_body := body.duplicate() as MeshInstance3D
 	model_body.transform = Transform3D.IDENTITY
@@ -460,17 +466,85 @@ func _build_model(path: String) -> void:
 	inst.free()
 
 
+static var _straight := {}   # mesh instance id -> [yaw, straightened mesh]
+
+
+## How far a wheel mesh is turned about the vertical, in radians: the direction its axle (the
+## thin way through a tire) points, measured from X. Zero for a straight wheel.
+static func _wheel_yaw(mesh: Mesh) -> float:
+	var verts := PackedVector3Array()
+	for si in mesh.get_surface_count():
+		verts.append_array(mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX])
+	if verts.size() < 12:
+		return 0.0
+	var mean := Vector3.ZERO
+	for v in verts:
+		mean += v
+	mean /= float(verts.size())
+	var cxx := 0.0
+	var czz := 0.0
+	var cxz := 0.0
+	for v in verts:
+		var d := v - mean
+		cxx += d.x * d.x
+		czz += d.z * d.z
+		cxz += d.x * d.z
+	# the axle is the direction of least spread in the ground plane
+	var a := 0.5 * (atan2(cxz, 0.5 * (cxx - czz)) + PI)
+	if a > PI * 0.5:
+		a -= PI
+	if absf(a) < deg_to_rad(3.0) or absf(a) > deg_to_rad(50.0):
+		return 0.0
+	return a
+
+
+## A copy of a wheel part's mesh turned by yaw about the wheel centre, with its materials.
+static func _turned(mi: MeshInstance3D, yaw: float) -> Mesh:
+	if absf(yaw) < 0.0001:
+		return mi.mesh
+	var key := "%d:%.4f" % [mi.mesh.get_instance_id(), yaw]
+	if _straight.has(key):
+		return _straight[key]
+	var b := Basis(Vector3.UP, yaw)
+	var out := ArrayMesh.new()
+	for si in mi.mesh.get_surface_count():
+		var arr := mi.mesh.surface_get_arrays(si)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for k in vs.size():
+			vs[k] = b * vs[k]
+		arr[Mesh.ARRAY_VERTEX] = vs
+		if arr[Mesh.ARRAY_NORMAL] is PackedVector3Array:
+			var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			for k in ns.size():
+				ns[k] = b * ns[k]
+			arr[Mesh.ARRAY_NORMAL] = ns
+		if arr[Mesh.ARRAY_TANGENT] is PackedFloat32Array:
+			var ts: PackedFloat32Array = arr[Mesh.ARRAY_TANGENT]
+			for k in range(0, ts.size() - 3, 4):
+				var t := b * Vector3(ts[k], ts[k + 1], ts[k + 2])
+				ts[k] = t.x
+				ts[k + 1] = t.y
+				ts[k + 2] = t.z
+			arr[Mesh.ARRAY_TANGENT] = ts
+		out.add_surface_from_arrays(mi.mesh.surface_get_primitive_type(si), arr)
+		out.surface_set_material(si, mi.get_active_material(si))
+	_straight[key] = out
+	return out
+
+
 func _add_wheel_visual(wd: Dictionary, ms: Array, steer: bool) -> void:
 	var pivot := Node3D.new()
 	pivot.position = wd.pos
 	model.add_child(pivot)
-	var spin := (wd.node as MeshInstance3D).duplicate() as MeshInstance3D
-	spin.transform = Transform3D.IDENTITY
+	var spin := MeshInstance3D.new()
+	spin.name = (wd.node as Node).name
+	spin.mesh = wd.mesh
 	pivot.add_child(spin)
 	_apply_materials(spin)
 	if wd.fix != null:
-		var fix := (wd.fix as MeshInstance3D).duplicate() as MeshInstance3D
-		fix.transform = Transform3D.IDENTITY
+		var fix := MeshInstance3D.new()
+		fix.name = (wd.fix as Node).name
+		fix.mesh = wd.fix_mesh
 		pivot.add_child(fix)
 		_apply_materials(fix)
 	vis_wheels.append({"pivot": pivot, "spin": spin, "mounts": ms, "steer": steer, "flip": false, "base": wd.pos, "r": wd.r, "w": wd.w})

@@ -67,6 +67,25 @@ func test_accel() -> String:
 	return "0-60 %.1fs  0-100 %.1fs  top(40s) %.0f km/h" % [t60, t100, car.speed_kmh()]
 
 
+## Full throttle with the wheel let go: a sound car holds its line.
+func test_straight() -> String:
+	await place(0.0)
+	var yaw0 := car.global_basis.get_euler().y
+	var p0 := car.global_position
+	var fwd0 := -car.global_basis.z
+	car.throttle_in = 1.0
+	var t := 0.0
+	var max_rate := 0.0
+	while t < 12.0:
+		await phys(1)
+		t += 1.0 / 60.0
+		max_rate = maxf(max_rate, absf(car.angular_velocity.y))
+	car.throttle_in = 0.0
+	var d := car.global_position - p0
+	var side := d - fwd0 * d.dot(fwd0)
+	return "straight 12s at %.0f km/h: heading off %.2f deg, drifted sideways %.2f m over %.0f m, max yaw rate %.3f" % [car.speed_kmh(), rad_to_deg(angle_difference(yaw0, car.global_basis.get_euler().y)), side.length(), d.dot(fwd0), max_rate]
+
+
 func test_brake() -> String:
 	await place(27.78)
 	var p0 := car.global_position
@@ -230,6 +249,7 @@ func go() -> void:
 		for t in tests:
 			match t:
 				"accel": print("  ", await test_accel())
+				"straight": print("  ", await test_straight())
 				"brake": print("  ", await test_brake())
 				"corner":
 					print("  ", await test_corner(11.0, 1.0))

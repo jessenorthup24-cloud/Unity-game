@@ -93,8 +93,10 @@ func _model(id: String) -> Dictionary:
 	for n in scene.find_children("Wheel_*", "MeshInstance3D", true, false):
 		var w := n as MeshInstance3D
 		var fix := scene.find_child("WheelFix_" + w.name.trim_prefix("Wheel_"), true, false) as MeshInstance3D
-		info.wheels.append({"pos": w.position, "mesh": w.mesh, "mats": _mats(w, mats), "r": w.mesh.get_aabb().size.y * 0.5,
-			"fix": fix.mesh if fix != null else null, "fix_mats": _mats(fix, mats) if fix != null else []})
+		# straighten front wheels that the model was posed with turned (see Car._wheel_yaw)
+		var yaw := Car._wheel_yaw(w.mesh)
+		info.wheels.append({"pos": w.position, "mesh": Car._turned(w, yaw), "mats": _mats(w, mats), "r": w.mesh.get_aabb().size.y * 0.5,
+			"fix": Car._turned(fix, yaw) if fix != null else null, "fix_mats": _mats(fix, mats) if fix != null else []})
 	scene.free()
 	_model_cache[id] = info
 	return info
