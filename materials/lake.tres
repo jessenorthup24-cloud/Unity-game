@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/water.gdshader" id="1"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/wave_amp = 0.12
+shader_parameter/wave_scale = 0.12
+shader_parameter/shallow = Vector4(0.24, 0.58, 0.56, 1)
+shader_parameter/deep = Vector4(0.1, 0.3, 0.36, 1)

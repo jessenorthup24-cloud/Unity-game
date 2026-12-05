@@ -1,0 +1,105 @@
+extends SceneTree
+## Dev tool: renders screenshots of the baked world from fixed viewpoints (no gameplay).
+## xvfb-run godot --path . --script res://tools/shot.gd -- <outdir> [names...]
+
+var cam: Camera3D
+var sky: DayNight
+var out := "/tmp/shots"
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 0:
+		out = args[0]
+	DirAccess.make_dir_recursive_absolute(out)
+	run(args.slice(1))
+
+
+func run(which: Array) -> void:
+	await process_frame
+	var t0 := Time.get_ticks_msec()
+	WorldData.load_all()
+	var world: Node3D = load("res://world/world.scn").instantiate()
+	root.add_child(world)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var skyres := make_sky()
+	env.sky = skyres
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color.BLACK
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_density = 0.92
+	env.fog_depth_curve = 1.6
+	env.fog_sky_affect = 0.0
+	we.environment = env
+	root.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 90.0
+	root.add_child(sun)
+	sky = load("res://scripts/sky.gd").new()
+	sky.sun = sun
+	sky.env = env
+	root.add_child(sky)
+	sky.set_process(false)
+	cam = Camera3D.new()
+	cam.fov = 60.0
+	cam.far = 1300.0
+	cam.near = 0.3
+	root.add_child(cam)
+	cam.make_current()
+	# lod: show near props everywhere for shots within 300 m
+	for c in world.get_node("Terrain").get_children():
+		var ctr: Vector3 = c.get_meta("center")
+		var n = c.get_node_or_null("Near")
+		var f = c.get_node_or_null("Far")
+		var d := Vector2(ctr.x - 0, ctr.z).length()
+		if n: n.visible = true
+		if f: f.visible = false
+	var shots := [
+		["over", Vector3(60, 260, 720), Vector3(0, 30, -60), 15.6],
+		["village", Vector3(-40, 14, 70), Vector3(6, 6, 2), 15.6],
+		["canyon", Vector3(-290, 20, 140), Vector3(-330, 14, 200), 16.5],
+		["snow", Vector3(-330, 80, -380), Vector3(-380, 70, -440), 11.0],
+		["lake", Vector3(470, 28, -175), Vector3(400, 14, -60), 17.8],
+		["night", Vector3(-40, 14, 70), Vector3(6, 6, 2), 22.5],
+		["shadow", Vector3(-20, 14, 40), Vector3(6, 6, 2), 13.0],
+		["farm", Vector3(320, 16, 470), Vector3(280, 8, 390), 9.0],
+	]
+	for s in shots:
+		if which.size() > 0 and not which.has(s[0]):
+			continue
+		var p: Vector3 = s[1]
+		var g := WorldData.ground_height(p.x, p.z)
+		if p.y < g + 3.0:
+			p.y = g + 3.0
+		cam.look_at_from_position(p, s[2])
+		sky.set_time(s[3])
+		if s[0] == "shadow":
+			var b := MeshInstance3D.new()
+			b.mesh = BoxMesh.new()
+			b.mesh.size = Vector3(4, 4, 4)
+			b.material_override = load("res://materials/world.tres")
+			root.add_child(b)
+			b.position = Vector3(-5, WorldData.ground_height(-5, 25) + 4.0, 25)
+			print("sun basis z ", sun.global_transform.basis.z, " vis ", sun.visible, " energy ", sun.light_energy)
+		for i in 4:
+			await process_frame
+			print("  frame %d at %d ms" % [i, Time.get_ticks_msec() - t0])
+		var img := root.get_viewport().get_texture().get_image()
+		img.save_png(out + "/" + s[0] + ".png")
+		print("shot ", s[0])
+	quit()
+
+
+func make_sky() -> Sky:
+	var s := Sky.new()
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/sky.gdshader")
+	s.sky_material = m
+	s.radiance_size = Sky.RADIANCE_SIZE_32
+	return s

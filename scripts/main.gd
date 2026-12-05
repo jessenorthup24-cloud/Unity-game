@@ -1,0 +1,325 @@
+class_name Game
+extends Node3D
+## Boots the game: loads the baked island in the background behind a loading screen, then sets up
+## the sky, car, camera, sound, wildlife and HUD. Also handles discoveries, respawns and fast travel.
+
+const WORLD_PATH := "res://world/world.scn"
+
+static var inst: Game
+
+var world: Node3D
+var car: Car
+var rig: CameraRig
+var sky: DayNight
+var sun: DirectionalLight3D
+var env: Environment
+var hud: Hud
+var audio: GameAudio
+var ambient: Ambient
+var runtime: WorldRuntime
+var fx: CarFx
+var ready_to_play := false
+var found := {}
+
+var _loading: CanvasLayer
+var _load_bar: ColorRect
+var _load_text: Label
+var _load_shown := 0.0
+var _warmup := -1.0
+var _discover_timer := 0.0
+var _stuck_timer := 0.0
+var _underwater_timer := 0.0
+
+
+func _ready() -> void:
+	inst = self
+	_build_loading()
+	ResourceLoader.load_threaded_request(WORLD_PATH, "", true)
+
+
+# ------------------------------------------------------------------------------ loading
+func _build_loading() -> void:
+	_loading = CanvasLayer.new()
+	_loading.layer = 100
+	add_child(_loading)
+	var bg := ColorRect.new()
+	bg.color = Color(0.09, 0.12, 0.17)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_loading.add_child(bg)
+	var title := Label.new()
+	title.text = "BACKROADS"
+	var ls := LabelSettings.new()
+	ls.font_size = 110
+	ls.font_color = Color(1.0, 0.85, 0.6)
+	var fv := FontVariation.new()
+	fv.base_font = ThemeDB.fallback_font
+	fv.variation_embolden = 1.0
+	ls.font = fv
+	title.label_settings = ls
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.set_anchors_preset(Control.PRESET_CENTER)
+	title.offset_left = -700
+	title.offset_right = 700
+	title.offset_top = -170
+	title.offset_bottom = -40
+	bg.add_child(title)
+	_load_text = Label.new()
+	_load_text.text = "Shaping the island"
+	var ls2 := LabelSettings.new()
+	ls2.font_size = 34
+	ls2.font_color = Color(1, 1, 1, 0.75)
+	_load_text.label_settings = ls2
+	_load_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_load_text.set_anchors_preset(Control.PRESET_CENTER)
+	_load_text.offset_left = -700
+	_load_text.offset_right = 700
+	_load_text.offset_top = 10
+	_load_text.offset_bottom = 60
+	bg.add_child(_load_text)
+	var track := ColorRect.new()
+	track.color = Color(1, 1, 1, 0.12)
+	track.set_anchors_preset(Control.PRESET_CENTER)
+	track.offset_left = -300
+	track.offset_right = 300
+	track.offset_top = 90
+	track.offset_bottom = 102
+	bg.add_child(track)
+	_load_bar = ColorRect.new()
+	_load_bar.color = Color(1.0, 0.6, 0.25)
+	_load_bar.size = Vector2(0, 12)
+	track.add_child(_load_bar)
+
+
+func _set_progress(p: float, text: String) -> void:
+	_load_shown = maxf(_load_shown, p)
+	_load_bar.size = Vector2(600.0 * _load_shown, 12)
+	if text != "":
+		_load_text.text = text
+
+
+func _process(dt: float) -> void:
+	if not ready_to_play:
+		if _warmup >= 0.0:
+			# let the renderer compile its pipelines behind the loading screen
+			_warmup += dt
+			_set_progress(0.9 + minf(_warmup / 1.5, 1.0) * 0.1, "Warming up the engine")
+			if _warmup > 1.5:
+				_finish()
+			return
+		var prog := []
+		var st := ResourceLoader.load_threaded_get_status(WORLD_PATH, prog)
+		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			var p: float = prog[0] if prog.size() > 0 else 0.0
+			var msgs := ["Shaping the island", "Growing the forests", "Painting road lines", "Raising landmarks", "Filling the lakes"]
+			_set_progress(p * 0.8, msgs[mini(int(p * msgs.size()), msgs.size() - 1)])
+		elif st == ResourceLoader.THREAD_LOAD_LOADED:
+			_set_progress(0.82, "Placing the island")
+			set_process(false)
+			_setup.call_deferred()
+		else:
+			_load_text.text = "Could not load the island (%d)" % st
+		return
+	_check_discoveries(dt)
+	_check_stuck(dt)
+
+
+func _setup() -> void:
+	await get_tree().process_frame
+	WorldData.load_all()
+	var packed: PackedScene = ResourceLoader.load_threaded_get(WORLD_PATH)
+	world = packed.instantiate()
+	add_child(world)
+	_set_progress(0.86, "Starting the engine")
+	await get_tree().process_frame
+
+	# light, sky and fog
+	sun = DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.shadow_bias = 0.06
+	sun.shadow_normal_bias = 1.2
+	sun.light_specular = 0.6
+	add_child(sun)
+	var we := WorldEnvironment.new()
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sk := Sky.new()
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/sky.gdshader")
+	sk.sky_material = sm
+	sk.radiance_size = Sky.RADIANCE_SIZE_32
+	sk.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	env.sky = sk
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color.BLACK
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_density = 0.92
+	env.fog_depth_curve = 1.6
+	env.fog_sky_affect = 0.0
+	we.environment = env
+	add_child(we)
+	sky = DayNight.new()
+	sky.sun = sun
+	sky.env = env
+	add_child(sky)
+
+	for pl in WorldData.places:
+		if Settings.discovered(pl.name):
+			found[pl.name] = true
+
+	# the car
+	car = Car.new()
+	add_child(car)
+	var road = WorldData.road_named("Valley Road")
+	place_car_on_road(road, mini(14, road.p.size() - 2))
+	fx = CarFx.new()
+	fx.car = car
+	add_child(fx)
+	audio = GameAudio.new()
+	audio.car = car
+	add_child(audio)
+	rig = CameraRig.new()
+	add_child(rig)
+	rig.car = car
+	rig.make_current()
+	rig.snap()
+	sky.car = car
+	sky.apply(0.0)
+	runtime = WorldRuntime.new()
+	add_child(runtime)
+	runtime.cam = rig
+	runtime.setup(world)
+	ambient = Ambient.new()
+	ambient.car = car
+	ambient.cam = rig
+	add_child(ambient)
+	hud = Hud.new()
+	add_child(hud)
+	hud.setup(self)
+	hud.visible = false
+	apply_quality()
+	_warmup = 0.0
+	set_process(true)
+
+
+func _finish() -> void:
+	ready_to_play = true
+	hud.visible = true
+	var tw := create_tween()
+	var bg: Control = _loading.get_child(0)
+	tw.tween_property(bg, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(_loading.queue_free)
+	hud.show_toast("Welcome to the island. %d/%d places found." % [found.size(), WorldData.places.size()], 4.0)
+
+
+# ------------------------------------------------------------------------------ quality
+func apply_quality() -> void:
+	var hq: bool = Settings.get_v("hq")
+	var vp := get_viewport()
+	var win := DisplayServer.window_get_size()
+	var short_side := mini(win.x, win.y)
+	var target := 1080 if hq else 900
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = clampf(float(target) / maxf(1.0, short_side), 0.5, 1.0)
+	vp.msaa_3d = Viewport.MSAA_4X if hq else Viewport.MSAA_2X
+	if sun != null:
+		sun.directional_shadow_max_distance = 90.0 if hq else 55.0
+	RenderingServer.directional_shadow_atlas_set_size(2048 if hq else 1024, true)
+	if runtime != null:
+		runtime.apply_quality()
+
+
+# ------------------------------------------------------------------------------ car placement
+func place_car_on_road(r: Dictionary, idx: int) -> void:
+	var p: PackedVector3Array = r.p
+	var span: PackedByteArray = r.span
+	idx = clampi(idx, 0, p.size() - 2)
+	# avoid spawning inside a tunnel or on a bridge if possible
+	var k := 0
+	while k < p.size() and span[idx] != 0:
+		idx = (idx + 1) % p.size()
+		k += 1
+	var d: Vector2 = r.dir[idx]
+	var f := Vector3(d.x, 0, d.y).normalized()
+	car.teleport(p[idx] + Vector3.UP * 1.2, Basis.looking_at(f, Vector3.UP))
+	if rig != null:
+		rig.snap()
+
+
+func respawn_on_road() -> void:
+	var nr := WorldData.nearest_road(car.global_position)
+	if not nr.is_empty():
+		place_car_on_road(nr[0], nr[1])
+	if hud != null:
+		hud.show_toast("Back on the road", 1.5)
+
+
+func travel_to(pl: Dictionary) -> void:
+	var nr := WorldData.nearest_road(Vector3(pl.x, 0, pl.z))
+	if not nr.is_empty():
+		place_car_on_road(nr[0], nr[1])
+	hud.show_toast(pl.name, 2.0)
+
+
+func found_count() -> int:
+	return found.size()
+
+
+func is_found(place_name: String) -> bool:
+	return found.has(place_name)
+
+
+# ------------------------------------------------------------------------------ checks
+func _check_discoveries(dt: float) -> void:
+	_discover_timer -= dt
+	if _discover_timer > 0.0:
+		return
+	_discover_timer = 0.4
+	var cp := car.global_position
+	var tube = WorldData.tube_at(cp)
+	for pl in WorldData.places:
+		if found.has(pl.name):
+			continue
+		var hit := false
+		var dist := Vector2(cp.x - pl.x, cp.z - pl.z).length()
+		match pl.kind:
+			"Tunnel": hit = tube != null and tube.name == "Frostpeak Tunnel"
+			"CrystalCave": hit = tube != null and tube.style == "Crystal"
+			"IceCave": hit = tube != null and tube.style == "Ice"
+			"Mine": hit = (tube != null and tube.style == "Mine") or dist < 22.0
+			_: hit = dist < pl.radius * 0.8 and absf(cp.y - pl.ground) < 60.0
+		if not hit:
+			continue
+		found[pl.name] = true
+		Settings.set_discovered(pl.name)
+		hud.show_discovery(pl, found.size(), WorldData.places.size())
+		audio.chime()
+		Settings.buzz(60, 0.7)
+
+
+func _check_stuck(dt: float) -> void:
+	var p := car.global_position
+	var flipped := car.global_basis.y.y < 0.3
+	var slow := car.speed_kmh() < 3.0
+	_stuck_timer = _stuck_timer + dt if flipped and slow else 0.0
+	hud.set_reset_hint(_stuck_timer > 1.2 or p.y < -10.0)
+	if p.y < -35.0 or not WorldData.in_world(p.x, p.z, -60.0):
+		respawn_on_road()
+	var wl := WorldData.water_level_at(p.x, p.z)
+	var lake = WorldData.lake_at(p.x, p.z, 4.0)
+	var ice: bool = lake != null and lake.frozen
+	var under := not ice and p.y < wl - 1.4
+	_underwater_timer = _underwater_timer + dt if under else 0.0
+	if _underwater_timer > 2.5:
+		_underwater_timer = 0.0
+		respawn_on_road()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if sky != null:
+			Settings.set_time(sky.time_of_day)
+		Settings.save()
