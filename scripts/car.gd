@@ -87,6 +87,8 @@ var _exposure_cur := 1.0
 var _tunnel_timer := 0.0
 var _spin := [0.0, 0.0, 0.0, 0.0]
 var _last_comp := [0.0, 0.0, 0.0, 0.0]
+var _had_contact := [false, false, false, false]
+var _grace := 0.0          # seconds after a spawn, swap, flip or respawn: no crash damage from the drop
 var _susp_len := [0.5, 0.5, 0.5, 0.5]
 var _shift_timer := 0.0
 var _was_air := false
@@ -223,6 +225,7 @@ func set_vehicle(s: Dictionary) -> void:
 	damage.name = "Damage"
 	add_child(damage)
 	damage.setup(self, _damage_meshes, _albedo_damage)
+	_grace = 2.0
 	vehicle_changed.emit()
 
 
@@ -569,6 +572,8 @@ func teleport(pos: Vector3, basis_: Basis) -> void:
 	air_time = 0.0
 	lean = 0.0
 	wreck_timer = 0.0
+	_grace = 2.0
+	_had_contact.fill(false)
 	_last_vel = Vector3.ZERO
 	_prev_lin = Vector3.ZERO
 	_prev_ang = Vector3.ZERO
@@ -654,6 +659,10 @@ func _physics_process(dt: float) -> void:
 	var space := get_world_3d().direct_space_state
 	var power := engine_power()
 	wreck_timer = maxf(0.0, wreck_timer - dt)
+	_grace = maxf(0.0, _grace - dt)
+	# once it has settled on all four wheels the drop is over
+	if _grace > 0.25 and not grounded.has(false):
+		_grace = 0.25
 
 	# ---------------- driver intent
 	var drive := 0.0
@@ -716,7 +725,12 @@ func _physics_process(dt: float) -> void:
 			var dist: float = mount.distance_to(hit.position)
 			var len := dist - wr
 			var comp := rest_length - len
+			# compression speed; on the first frame of contact (landing) it is how fast the wheel
+			# comes down onto the ground, not the jump from zero compression
 			var comp_vel: float = (comp - _last_comp[i]) / dt
+			if not _had_contact[i]:
+				comp_vel = maxf(0.0, -_point_velocity(mount).dot(hit.normal))
+			_had_contact[i] = true
 			_last_comp[i] = comp
 			_susp_len[i] = len
 			compression[i] = comp / rest_length
@@ -725,7 +739,7 @@ func _physics_process(dt: float) -> void:
 			var stop := comp - rest_length * 0.85
 			if stop > 0.0:
 				spring_f += stop * spring_k * 6.0
-				if comp_vel > 9.0 and damage != null:
+				if comp_vel > 11.0 and damage != null and _grace <= 0.0:
 					damage.wheel_strain(i, comp_vel)
 			spring_f = clampf(spring_f, 0.0, mass * 9.81 * 3.0)
 			apply_force(up * spring_f, mount - xf.origin)
@@ -765,7 +779,13 @@ func _physics_process(dt: float) -> void:
 			var long_f := 0.0
 			if absf(drive) > 0.0:
 				var share := front_share if front else 1.0 - front_share
-				long_f += drive * engine_force * (1.0 if drive > 0.0 else 0.7) * curve * share * 0.5
+				var push := drive * engine_force * (1.0 if drive > 0.0 else 0.7) * curve * share * 0.5
+				# traction control: never more push than the tire can take next to its cornering
+				# load (the GAS button is all or nothing). Holding DRIFT switches it off.
+				if not handbrake_in:
+					var room := sqrt(maxf(0.0, pow(mu * spring_f, 2.0) - lat_f * lat_f)) * 0.9
+					push = clampf(push, -room, room)
+				long_f += push
 			if brake > 0.0:
 				var bstop := minf(brake_force * (0.3 if front else 0.2) * brake, absf(vf) * quarter / dt)
 				long_f -= signf(vf) * bstop
@@ -812,6 +832,7 @@ func _physics_process(dt: float) -> void:
 		else:
 			grounded[i] = false
 			_last_comp[i] = 0.0
+			_had_contact[i] = false
 			_susp_len[i] = move_toward(_susp_len[i], rest_length, dt * 3.0)
 			compression[i] = 0.0
 			wheel_slip[i] = 0.0
@@ -913,6 +934,8 @@ func _physics_process(dt: float) -> void:
 
 	# crashes: dents, scrapes and broken parts
 	var strongest := 0.0
+	if _grace > 0.0:
+		_hits.clear()
 	if not _hits.is_empty() and damage != null:
 		var inv := xf.affine_inverse()
 		var local: Array = []

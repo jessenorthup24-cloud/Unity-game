@@ -22,6 +22,7 @@ var wheel_hp := [1.0, 1.0, 1.0, 1.0]
 var wheel_off := [false, false, false, false]
 var toe := [0.0, 0.0, 0.0, 0.0]
 var camber := [0.0, 0.0, 0.0, 0.0]
+var _bend_dir := [0.0, 0.0, 0.0, 0.0]
 var bumper_hp := [1.0, 1.0]
 var bumper_off := [false, false]
 var _bumper_tris: Array = [{}, {}]   # bumper -> "part:surf" -> PackedInt32Array of triangle ids
@@ -200,9 +201,9 @@ func step_hits(hits: Array) -> void:
 			for i in 4:
 				var c: Vector3 = car.mounts[i] - Vector3(0, car.rest_length * 0.75, 0)
 				var d := Vector2(p.x - c.x, p.z - c.z).length()
-				if d < 0.62 and p.y < c.y + car.radius[i] + 0.3:
-					# side swipes and blows from below bend wheels; a nose-on crash mostly doesn't
-					s_wheel[i] = maxf(s_wheel[i], s * maxf(absf(dir.x), maxf(dir.y, 0.25)))
+				# only a blow from the side bends a wheel: scraping the ground or a nose-on crash doesn't
+				if d < 0.62 and p.y < c.y + car.radius[i] + 0.3 and absf(dir.x) > 0.55:
+					s_wheel[i] = maxf(s_wheel[i], s * absf(dir.x))
 	if s_any <= 0.0:
 		return
 	# engine: hits to the nose, plus a share of any really big one
@@ -226,7 +227,7 @@ func step_hits(hits: Array) -> void:
 			_detach_bumper(b, Vector3(0, 0, 1) if b == 0 else Vector3(0, 0, -1))
 	for i in 4:
 		if s_wheel[i] > 0.0:
-			_hurt_wheel(i, maxf(0.0, s_wheel[i] - 4.0) * 0.06)
+			_hurt_wheel(i, maxf(0.0, s_wheel[i] - 6.0) * 0.06)
 
 
 func _dent(p: Vector3, dir: Vector3, s: float) -> void:
@@ -257,16 +258,20 @@ func scrape(p: Vector3, amount: float) -> void:
 ## Suspension slammed into its bump stop (a big landing).
 func wheel_strain(i: int, comp_vel: float) -> void:
 	if not car.is_bike:
-		_hurt_wheel(i, (comp_vel - 9.0) * 0.025)
+		_hurt_wheel(i, (comp_vel - 11.0) * 0.025)
 
 
 func _hurt_wheel(i: int, amount: float) -> void:
 	if amount <= 0.0 or wheel_off[i]:
 		return
 	wheel_hp[i] -= amount * randf_range(0.8, 1.2)
-	var bent := 1.0 - clampf(wheel_hp[i], 0.0, 1.0)
-	toe[i] = clampf(toe[i] + randf_range(-1.0, 1.0) * amount * 0.08, -0.08, 0.08)
-	camber[i] = signf(car.mounts[i].x) * bent * 0.14
+	# a wheel only looks and pulls bent once it has really been hit (and it bends one way, so it
+	# can't jitter about)
+	if _bend_dir[i] == 0.0:
+		_bend_dir[i] = -1.0 if randf() < 0.5 else 1.0
+	var bent := clampf(0.65 - wheel_hp[i], 0.0, 0.65) / 0.65
+	toe[i] = _bend_dir[i] * bent * 0.035
+	camber[i] = signf(car.mounts[i].x) * bent * 0.12
 	if wheel_hp[i] <= 0.0:
 		_detach_wheel(i)
 
