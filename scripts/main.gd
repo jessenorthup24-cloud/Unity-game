@@ -45,8 +45,14 @@ func _ready() -> void:
 		if early:
 			Settings.set_v("safe", true)
 			Settings.set_v("hq", false)
+		var sys := ExitInfo.previous_exit()
 		_crash_report = "Last launch closed during: %s\n%sScreenshot this for Claude.\n\n%s" % [
-			prev, "Starting in safe mode. " if early else "", CrashTrace.previous_log_tail(14)]
+			prev, "Starting in safe mode. " if early else "",
+			(sys + "\n\n" + CrashTrace.previous_log_tail(4)) if sys != "" else CrashTrace.previous_log_tail(14)]
+		var f := FileAccess.open("user://last_crash.txt", FileAccess.WRITE)
+		if f != null:
+			f.store_string(_crash_report)
+		print(_crash_report)
 	CrashTrace.mark("boot")
 	_build_loading()
 	if _crash_report != "":
@@ -110,7 +116,7 @@ func _show_report() -> void:
 	var l := Label.new()
 	l.text = _crash_report + "\n\nTap to continue"
 	var ls := LabelSettings.new()
-	ls.font_size = 24
+	ls.font_size = 20 if _crash_report.count("\n") > 24 else 24
 	ls.font_color = Color(1, 0.85, 0.6)
 	l.label_settings = ls
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -168,9 +174,11 @@ func _process(dt: float) -> void:
 	_play_time += dt
 	_beat -= dt
 	if _beat <= 0.0:
-		_beat = 3.0
-		CrashTrace.mark("playing %ds near %s (%d fps, %d MB)" % [int(_play_time), WorldData.area_name(car.global_position),
-			Engine.get_frames_per_second(), int(OS.get_static_memory_usage() / 1048576)])
+		_beat = 1.0
+		CrashTrace.mark("playing %ds near %s (%s, %d km/h, %d fps, %d MB, %d objects)" % [int(_play_time),
+			WorldData.area_name(car.global_position), car.spec.get("id", "?"), int(car.speed_kmh()),
+			Engine.get_frames_per_second(), int(OS.get_static_memory_usage() / 1048576),
+			int(Performance.get_monitor(Performance.OBJECT_COUNT))])
 
 
 func _setup() -> void:
