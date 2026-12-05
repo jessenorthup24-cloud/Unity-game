@@ -101,5 +101,5 @@ ZONE_FILE = "Zone_ ({}).blend"
 # by this much so their real base meets the ground; stray posts below go underground.
 SINK = {"log_cabin": 1.0}
 # Color multipliers (linear) for items whose palette reads wrong on the island: the pack's
-# "gray" boulders are near white and looked like lumps of snow on the grass.
-TINT = {"rock_gray_a": (0.2, 0.2, 0.215), "rock_gray_b": (0.2, 0.2, 0.215)}
+# "gray" boulders are near white: toned down to granite.
+TINT = {"rock_gray_a": (0.27, 0.27, 0.285), "rock_gray_b": (0.27, 0.27, 0.285)}

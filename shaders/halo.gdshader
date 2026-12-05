@@ -17,7 +17,7 @@ void vertex() {
 	float t = TIME;
 	float k = 1.0;
 	if (mode < 0.5) k = br_night_glow;
-	else if (mode < 1.5) k = 1.0;
+	else if (mode < 1.5) k = mix(0.18, 1.0, br_night_glow);   // always-lit neon: no big bloom in sunshine
 	else if (mode < 2.5) k = (fract(t * 0.75 + phase) < 0.18 ? 1.0 : 0.04) * max(br_night_glow, 0.35);
 	else k = (0.78 + 0.22 * sin(t * 13.0 + phase * 7.0) * sin(t * 7.3 + phase)) * max(br_night_glow, 0.5);
 	float dist = length(vc);

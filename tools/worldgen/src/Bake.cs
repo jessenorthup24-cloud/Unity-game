@@ -82,6 +82,9 @@ static class Bake
         var scene = new Dictionary<string, object>();
         var allLights = new List<LightSpot>();
 
+        // structures first: ground clutter in their clearings keeps off their footprints
+        Locations.BuildAll();
+
         // ---------------- terrain chunks
         var chunks = new List<object>();
         for (int cj = 0; cj < World.ChunkCount; cj++)

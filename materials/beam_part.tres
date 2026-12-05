@@ -4,6 +4,6 @@
 
 [resource]
 shader = ExtResource("1")
-shader_parameter/intensity = 0.05
-shader_parameter/night_boost = 0.35
+shader_parameter/intensity = 0.0
+shader_parameter/night_boost = 0.4
 shader_parameter/beam_length = 70.0

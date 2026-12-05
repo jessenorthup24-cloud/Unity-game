@@ -128,6 +128,24 @@ namespace Backroads
             else if (roll < 0.30f) { Put(cd, Pk(rng, GrassIds), p, 0.9f + rng.Value() * 0.7f, rng); cd.small++; }
         }
 
+        /// <summary>Small ground cover inside a place's clearing (kept off buildings and props).</summary>
+        static void ClearingClutter(ChunkData cd, Vector3 p, float roll, Rng rng, float x, float z, float h)
+        {
+            if (World.GroundNormal(x, z).y < 0.8f) return;
+            var w = World.Weights(x, z);
+            bool snowy = h > World.SnowLine(z) - 8f || w.snow * MathUtil.Smoothstep(300f, 380f, z) > 0.45f;
+            if (snowy) { if (roll < 0.06f) { Put(cd, Pk(rng, SnowGrassIds), p, 0.8f + rng.Value() * 0.4f, rng); cd.small++; } return; }
+            if (w.desert > 0.5f)
+            {
+                if (roll < 0.05f) { Put(cd, rng.Chance(0.5f) ? "desert_shrub" : "desert_shrub_b", p, 0.5f + rng.Value() * 0.4f, rng); cd.small++; }
+                else if (roll < 0.09f) { Put(cd, Pk(rng, FallGrassIds), p, 0.5f + rng.Value() * 0.4f, rng); cd.small++; }
+                return;
+            }
+            if (roll < 0.012f) { Put(cd, Pk(rng, BushIds), p, 0.8f + rng.Value() * 0.4f, rng); cd.small++; }
+            else if (roll < 0.03f) { Put(cd, "flowers_red", p, 0.8f + rng.Value() * 0.3f, rng); cd.small++; }
+            else { Put(cd, Pk(rng, GrassIds), p, 0.7f + rng.Value() * 0.5f, rng); cd.small++; }
+        }
+
         static void FarmPack(ChunkData cd, Vector3 p, float roll, Rng rng, bool treeOk)
         {
             if (treeOk && roll < 0.012f) { Tree(cd, rng.Chance(0.6f) ? "apple" : Pk(rng, OakIds), p, 1f + rng.Value() * 0.3f, rng, 0); }

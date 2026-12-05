@@ -19,6 +19,7 @@ var ambient: Ambient
 var train: Train
 var runtime: WorldRuntime
 var loose: LooseProps
+var traffic: Traffic
 var fx: CarFx
 var ready_to_play := false
 var found := {}
@@ -261,6 +262,10 @@ func _setup() -> void:
 	add_child(loose)
 	print("loose objects: %d" % loose.setup(world, car))
 	car.wrecked.connect(_on_wrecked)
+	traffic = Traffic.new()
+	traffic.name = "Traffic"
+	add_child(traffic)
+	traffic.setup(car)
 	train = Train.new()
 	add_child(train)
 	if not train.setup():

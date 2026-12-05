@@ -26,6 +26,9 @@ After that the game updates itself: every push to `main` builds a new release, a
   (heavy rocks can stop or flip you); big boulders and stumps are solid
 - Handbrake drifts, jumps with air control, buoyancy in water, auto headlights in tunnels and at night
 - Sky with sun, moon, stars, sunsets, regional fog, glowing windows and street lamps at night
+- Traffic on the highways: cars, vans and trucks keep their lane, slow for bends, take side roads, brake and honk
+  when you block them, light up at night and become wrecks when you ram them; a yacht and a cargo ship at sea
+- A lived-in village: driveways, parked cars, yard clutter, snack carts; direction signs at every junction
 - Birds, gulls, deer that run from you, tumbleweeds, snow, fireflies, blowing sand and falling leaves
 - Recorded engines per vehicle (RPM layers, decel, gear shifts, pops), tire squeal, surface rolling noise, crashes,
   horns, wind; synthesized surf, birds, crickets and cave ambience
@@ -72,6 +75,7 @@ Code map:
 - `scripts/camera_rig.gd`: cameras; `scripts/fx.gd`: dust, splashes, tire marks, sparks, engine smoke
 - `scripts/sky.gd`: day/night; `scripts/world_runtime.gd`: LOD, lamps, windmills, chairlift, smoke
 - `scripts/hud.gd`: touch controls, minimap, map, menu; `scripts/ambient.gd`: wildlife and weather
+- `scripts/traffic.gd`: traffic on the highways and boats at sea; `scripts/train.gd`: the railway
 - `scripts/game_audio.gd`: sound mixing; `scripts/updater.gd`: over-the-air updates; `scripts/world_data.gd`: world queries
 - `shaders/`: flat-shaded world, water, sky, light halos, beams, particles
 

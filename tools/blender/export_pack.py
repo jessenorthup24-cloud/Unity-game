@@ -108,6 +108,11 @@ for zone, items in sorted(by_zone.items()):
             alb, emi, use_attr = minfo[min(tri.material_index, len(minfo) - 1)]
             n = (nrm_m @ tri.normal).normalized()
             gl = 0.0
+            tv = [wv[me.loops[li].vertex_index] for li in tri.loops]
+            longest = max((tv[0] - tv[1]).length, (tv[1] - tv[2]).length, (tv[2] - tv[0]).length)
+            # a window is a small panel in a wall (the dark-gray palette cell is also used for trims,
+            # cornices and awnings, which must not light up at night)
+            pane = abs(n.z) < 0.35 and longest < 3.2
             cols = []
             for li in tri.loops:
                 vi = me.loops[li].vertex_index
@@ -122,12 +127,16 @@ for zone, items in sorted(by_zone.items()):
                 tint = getattr(picks, "TINT", {}).get(pid)
                 if tint:
                     rgb = [rgb[0] * tint[0], rgb[1] * tint[1], rgb[2] * tint[2]]
-                if emi in images:
+                # (rocks share a palette cell with the emission map, and parked vehicles keep their
+                # lights off: neither glows)
+                if emi in images and kind != "rock" and (kind != "vehicle" or pid == "locomotive") and pid != "sleeping_bag":
                     e = images[emi].at(uv[0], uv[1])
                     if e[0] + e[1] + e[2] > 0.15:
                         gl = 1.6   # neon and lamps: always lit
                 if gl == 0.0 and kind == "building" and (int(uv[0] * 8), int(uv[1] * 8)) in WINDOW_CELLS:
-                    gl = 0.75      # window glass: warm light at night
+                    grayish = abs(rgb[0] - rgb[2]) < 0.02 and abs(rgb[0] - rgb[1]) < 0.02
+                    if pane or not grayish:
+                        gl = 0.75      # window glass: warm light at night
                 cols.append([lin_to_srgb(c) for c in rgb])
             if gl > 0:
                 glow_tris += 1

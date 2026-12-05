@@ -93,15 +93,16 @@ func run(which: Array) -> void:
 		var parts := String(w).split("=")
 		var v := parts[1].split_floats(",")
 		var gp := WorldData.ground_height(v[0], v[1])
-		shots.append([parts[0], Vector3(v[0] + v[2], gp + v[4], v[1] + v[3]), Vector3(v[0], gp + 1.0, v[1]), 13.5])
+		# optional 6th value: hour of the day
+		shots.append([parts[0], Vector3(v[0] + v[2], gp + v[4], v[1] + v[3]), Vector3(v[0], gp + 1.0, v[1]), v[5] if v.size() > 5 else 13.5])
 		which.append(parts[0])
 	for s in shots:
 		if which.size() > 0 and not which.has(s[0]):
 			continue
 		var p: Vector3 = s[1]
 		var g := WorldData.ground_height(p.x, p.z)
-		if p.y < g + 3.0:
-			p.y = g + 3.0
+		if p.y < g + 1.6:
+			p.y = g + 1.6
 		cam.look_at_from_position(p, s[2])
 		sky.set_time(s[3])
 		if s[0] == "shadow":

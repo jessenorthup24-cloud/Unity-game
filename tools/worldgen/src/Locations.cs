@@ -11,7 +11,62 @@ namespace Backroads
         static readonly Color32 Wood = C(132, 94, 62), WoodDark = C(96, 68, 46), Metal = C(150, 154, 160), Dark = C(48, 50, 56), Red = C(186, 54, 44);
         static readonly Color32 Snow = C(240, 246, 252), Stone = C(150, 146, 140);
 
+        /// <summary>Footprints of everything the places put down (x, radius, z), by 8 m cell: ground
+        /// clutter in a place's clearing keeps off them.</summary>
+        static readonly Dictionary<long, List<Vector3>> occupied = new Dictionary<long, List<Vector3>>();
+        static long OccKey(int x, int z) { return ((long)x << 32) ^ (uint)z; }
+
+        static void Occupy(Vector3 c, float r)
+        {
+            int x0 = Mathf.FloorToInt((c.x - r) / 8f), x1 = Mathf.FloorToInt((c.x + r) / 8f);
+            int z0 = Mathf.FloorToInt((c.z - r) / 8f), z1 = Mathf.FloorToInt((c.z + r) / 8f);
+            for (int z = z0; z <= z1; z++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    long k = OccKey(x, z);
+                    if (!occupied.TryGetValue(k, out var l)) occupied[k] = l = new List<Vector3>();
+                    l.Add(new Vector3(c.x, r, c.z));
+                }
+        }
+
+        public static bool Occupied(float x, float z)
+        {
+            if (!occupied.TryGetValue(OccKey(Mathf.FloorToInt(x / 8f), Mathf.FloorToInt(z / 8f)), out var l)) return false;
+            foreach (var o in l)
+                if ((o.x - x) * (o.x - x) + (o.z - z) * (o.z - z) < o.y * o.y) return true;
+            return false;
+        }
+
+        static void IndexFootprints(List<Structure> list)
+        {
+            occupied.Clear();
+            foreach (var st in list)
+            {
+                foreach (var it in st.pack)
+                {
+                    var sz = Pack.Size(it.id) * it.scale;
+                    Occupy(it.pos, Mathf.Max(sz.x, sz.z) * 0.55f + 1.2f);
+                }
+                foreach (var b in st.boxes)
+                    Occupy(b.center, Mathf.Max(b.size.x, b.size.z) * 0.6f + 1.2f);
+                // procedural meshes without colliders (pads, driveways, crop rows): near their vertices
+                var vs = st.mb.verts;
+                for (int i = 0; i < vs.Count; i += 3)
+                    Occupy(vs[i], 1.2f);
+            }
+        }
+
         public static List<Structure> BuildAll()
+        {
+            if (built != null) return built;
+            built = BuildAllInner();
+            IndexFootprints(built);
+            return built;
+        }
+
+        static List<Structure> built;
+
+        static List<Structure> BuildAllInner()
         {
             var list = new List<Structure>();
             list.Add(Trailheads());
@@ -41,6 +96,68 @@ namespace Backroads
             return list;
         }
 
+        // ------------------------------------------------------------------------- street furniture
+        static readonly Color32 Concrete = C(148, 146, 140);
+
+        /// <summary>A flat concrete strip that hugs the ground from start along dir until it meets a road
+        /// (or gives up after 45 m, or when it would run through another lot). Returns whether it was built.</summary>
+        static bool Driveway(Structure st, Vector3 start, Vector3 dir, List<Vector3> used, Vector3 own)
+        {
+            dir.y = 0; dir = dir.normalized;
+            Vector3 right = new Vector3(dir.z, 0, -dir.x);
+            const float half = 1.5f, step = 1.5f;
+            var pts = new List<Vector3>();
+            for (float t = 0f; t < 45f; t += step)
+            {
+                Vector3 q = start + dir * t;
+                foreach (var u in used)
+                {
+                    if (Mathf.Abs(u.x - own.x) < 0.01f && Mathf.Abs(u.z - own.z) < 0.01f) continue;
+                    if (Vector2.Distance(new Vector2(u.x, u.z), new Vector2(q.x, q.z)) < u.y - 1f) return false;
+                }
+                pts.Add(q);
+                if (Roads.Nearest(q, out Road r, out int idx, 60f) && Vector2.Distance(new Vector2(q.x, q.z), new Vector2(r.p[idx].x, r.p[idx].z)) < r.halfWidth + 0.2f) break;
+                if (t + step >= 45f) return false;
+            }
+            if (pts.Count < 2) return false;
+            for (int i = 0; i + 1 < pts.Count; i++)
+            {
+                Vector3 a = pts[i], b = pts[i + 1];
+                Vector3 a0 = a - right * half, a1 = a + right * half, b0 = b - right * half, b1 = b + right * half;
+                a0.y = SurfaceY(a0); a1.y = SurfaceY(a1); b0.y = SurfaceY(b0); b1.y = SurfaceY(b1);
+                st.mb.QuadW(a0, b0, b1, a1, Concrete);
+            }
+            return true;
+        }
+
+        static float SurfaceY(Vector3 p) { return G(p.x, p.z) + 0.07f; }
+
+        /// <summary>Parks a vehicle on the grass verge beside the nearest road to near, lined up with the
+        /// traffic, where nothing else stands.</summary>
+        static void ParkOnVerge(Structure st, string id, Vector3 near, float halfLen, List<Vector3> used, Rng rng)
+        {
+            if (!Roads.Nearest(near, out Road r, out int i0, 80f)) return;
+            for (int k = 0; k < 40; k++)
+            {
+                int i = Mathf.Clamp(i0 + (k % 2 == 0 ? k : -k) * 2, 2, r.p.Count - 3);
+                if (r.span[i] != Span.Ground) continue;
+                Vector2 d2 = r.dir[i];
+                Vector3 f = new Vector3(d2.x, 0, d2.y).normalized, right = new Vector3(f.z, 0, -f.x);
+                Vector3 pos = r.p[i] + right * (r.halfWidth + 2.3f);
+                bool free = true;
+                foreach (var u in used) if (Vector2.Distance(new Vector2(u.x, u.z), new Vector2(pos.x, pos.z)) < u.y + halfLen) { free = false; break; }
+                if (!free) continue;
+                // keep it level and out of the ditch
+                float g = G(pos.x, pos.z);
+                if (Mathf.Abs(G(pos.x + f.x * halfLen, pos.z + f.z * halfLen) - G(pos.x - f.x * halfLen, pos.z - f.z * halfLen)) > 1.0f) continue;
+                if (Mathf.Abs(g - r.p[i].y) > 1.0f) continue;
+                pos.y = g;
+                used.Add(new Vector3(pos.x, halfLen + 1f, pos.z));
+                st.Item(id, pos, Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg, 1f, 1);
+                return;
+            }
+        }
+
         // ------------------------------------------------------------------------- trailheads
         /// <summary>Trails that just stop in open country get an end: a log barrier across the track and
         /// a signpost, so the end of the road looks deliberate.</summary>
@@ -50,6 +167,19 @@ namespace Backroads
             var rng = new Rng(77);
             foreach (var r in Roads.All)
             {
+                // a direction sign where a side road leaves the highway
+                if (r.startJoin != null && r.kind != RoadKind.Highway && r.kind != RoadKind.Rail && r.p.Count > 12)
+                {
+                    int i = 6;
+                    Vector2 dj = r.dir[i];
+                    Vector3 fj = new Vector3(dj.x, 0, dj.y).normalized, rj = new Vector3(fj.z, 0, -fj.x);
+                    Vector3 sp2 = r.p[i] + rj * (r.halfWidth + 1.3f);
+                    if (Roads.RoadDistAt(sp2.x, sp2.z) > r.halfWidth + 0.8f && !Places.InClearZone(sp2.x, sp2.z, -10f))
+                    {
+                        sp2.y = G(sp2.x, sp2.z);
+                        st.Item("signpost", sp2, Mathf.Atan2(fj.x, fj.z) * Mathf.Rad2Deg + 180f, 1f, 0);
+                    }
+                }
                 if (r.name != "Turbine Track" && r.name != "Dune Trail") continue;
                 int n = r.p.Count;
                 if (n < 4) continue;
@@ -271,7 +401,7 @@ namespace Backroads
                     fp.y = G(fp.x, fp.z);
                     st.Item(Mathf.Abs(k) == 1 && k < 0 ? "picket_gate" : "picket_fence", fp, yaw, 1f, 0);
                 }
-                Vector3 mbx = pos + q * new Vector3(w * 0.5f + 1.6f, 0, dd * 0.5f + 4.5f); mbx.y = G(mbx.x, mbx.z);
+                Vector3 mbx = pos + q * new Vector3(w * 0.5f + 0.5f, 0, dd * 0.5f + 4.5f); mbx.y = G(mbx.x, mbx.z);
                 st.mb.Box(mbx + new Vector3(0, 0.6f, 0), new Vector3(0.12f, 1.2f, 0.12f), Wood);
                 st.mb.Box(mbx + new Vector3(0, 1.3f, 0), new Vector3(0.3f, 0.3f, 0.5f), rng.Pick(new[] { Red, C(70, 90, 140), Metal }));
                 // yard tree and flowers
@@ -279,11 +409,12 @@ namespace Backroads
                 if (Free(yt, 2f)) { st.Item(Pack.Pick(rng, "oak_a", "oak_b", "apple", "oak_e"), yt, rng.Value() * 360f, 1f, 0); st.boxes.Add(new ColliderBox(yt + new Vector3(0, 2f, 0), new Vector3(0.6f, 4f, 0.6f), Quaternion.identity)); }
                 Vector3 fl = pos + q * new Vector3(w * 0.3f, 0, dd * 0.5f + 1.6f); fl.y = G(fl.x, fl.z);
                 st.Item(rng.Chance(0.5f) ? "rose_bush" : "flowers_red", fl, rng.Value() * 360f, 1f, 0);
-                // the family car (or bike) parked beside the house, and some yard clutter
-                if (rng.Chance(0.5f))
+                // a concrete driveway from beside the house out to the street, the family car (or bike) on it
+                bool drive = Driveway(st, pos + q * new Vector3(w * 0.5f + 2.6f, 0, -dd * 0.3f), q * Vector3.forward, used, pos);
+                if (drive && rng.Chance(0.6f))
                 {
-                    Vector3 pk = pos + q * new Vector3(w * 0.5f + 2.6f, 0, dd * 0.2f); pk.y = G(pk.x, pk.z);
-                    if (Roads.RoadDistAt(pk.x, pk.z) > 3.5f) st.Item(rng.Chance(0.7f) ? "p_jeep" : "p_motorbike", pk, yaw + (rng.Chance(0.5f) ? 0f : 180f), 1f, 1);
+                    Vector3 pk = pos + q * new Vector3(w * 0.5f + 2.6f, 0, dd * 0.15f); pk.y = G(pk.x, pk.z);
+                    if (Roads.RoadDistAt(pk.x, pk.z) > 3.5f) st.Item(rng.Chance(0.75f) ? "p_jeep" : "p_motorbike", pk, yaw + (rng.Chance(0.5f) ? 0f : 180f), 1f, 1);
                 }
                 if (rng.Chance(0.4f))
                 {
@@ -318,8 +449,8 @@ namespace Backroads
                 st.lights.Add(new LightSpot { pos = park + new Vector3(0, 3f, 0), haloSize = 1.4f, range = 9f });
             }
             // parked cars and hydrants along the street
-            st.Item("p_tow", OnGround(p.pos.x + 22f, p.pos.y + 14f), 10f);
-            st.Item("p_schoolbus", OnGround(p.pos.x - 20f, p.pos.y - 8f), 100f);
+            ParkOnVerge(st, "p_tow", new Vector3(p.pos.x + 22f, 0, p.pos.y + 14f), 3.2f, used, rng);
+            ParkOnVerge(st, "p_schoolbus", new Vector3(p.pos.x - 20f, 0, p.pos.y - 8f), 6.5f, used, rng);
             // a few bigger town buildings where there is room along the roads
             string[] civic = { "gas_station", "police", "restaurant", "townhouse_a", "house_g" };
             int ci = 0;

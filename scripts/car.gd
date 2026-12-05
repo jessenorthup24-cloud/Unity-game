@@ -628,6 +628,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 			var s := absf(dv.dot(nrm))
 			if s > 1.6:
 				_hits.append([p, nrm * signf(dv.dot(nrm)), s])
+			if obj != null and obj.has_meta("traffic"):
+				Traffic.on_hit(obj, s, -dv * (mass / 1500.0))
 			var other := st.get_contact_collider_velocity_at_position(i)
 			var rel := lin + ang.cross(r) - other
 			var vt := rel - nrm * rel.dot(nrm)

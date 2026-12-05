@@ -413,7 +413,13 @@ namespace Backroads
                 if (!lake.frozen && h > lake.level - 0.6f && roll < 0.5f) Props.Reeds(cd.props, new Vector3(x, h, z), rng);
                 return;
             }
-            if (Places.InClearZone(x, z)) return;
+            if (Places.InClearZone(x, z))
+            {
+                // clearings around places still get grass, flowers and the odd bush, just not on anything
+                if (Pack.Available && roll < 0.2f && roadD > 3f && !HoleNear(x, z) && !Locations.Occupied(x, z))
+                    ClearingClutter(cd, new Vector3(x, h, z), roll, rng, x, z, h);
+                return;
+            }
             if (HoleNear(x, z)) return;
             if (DebugFloat)
             {
