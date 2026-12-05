@@ -4,7 +4,7 @@ class_name Settings
 ## safe (lighter graphics, no particle weather; switched on automatically after a failed launch).
 
 const PATH := "user://settings.cfg"
-const DEFAULTS := {"tilt": false, "metric": false, "hq": true, "haptics": true, "sound": true, "dayspeed": 1, "cam": 0, "safe": false}
+const DEFAULTS := {"tilt": false, "metric": false, "hq": true, "haptics": true, "sound": true, "dayspeed": 1, "cam": 0, "safe": false, "vehicle": "classic"}
 static var _cfg: ConfigFile
 static var _last_buzz := 0.0
 

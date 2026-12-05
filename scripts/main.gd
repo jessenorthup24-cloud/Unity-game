@@ -305,6 +305,23 @@ func place_car_on_road(r: Dictionary, idx: int) -> void:
 		rig.snap()
 
 
+## Swaps to another vehicle right where you are, facing the same way.
+func swap_vehicle(spec: Dictionary) -> void:
+	var p := car.global_position
+	var f := -car.global_basis.z
+	f.y = 0.0
+	if f.length_squared() < 0.01:
+		f = Vector3.FORWARD
+	car.set_vehicle(spec)
+	var g := WorldData.ground_height(p.x, p.z)
+	if not car.in_tunnel and p.y < g + 0.3:
+		p.y = g + 0.3
+	car.teleport(p + Vector3.UP * 0.9, Basis.looking_at(f.normalized(), Vector3.UP))
+	Settings.set_v("vehicle", car.spec.id)
+	Settings.save()
+	rig.snap()
+
+
 func respawn_on_road() -> void:
 	var nr := WorldData.nearest_road(car.global_position)
 	if not nr.is_empty():

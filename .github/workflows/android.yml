@@ -55,6 +55,16 @@ jobs:
           cp ~/godot/templates/* "$T/"
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_SDK_ROOT" "$JAVA_HOME" > ~/.config/godot/editor_settings-4.5.tres
 
+      - name: Unpack the licensed vehicle models and sounds
+        env:
+          ASSETS_KEY: ${{ secrets.ASSETS_KEY }}
+        run: |
+          if [ -z "$ASSETS_KEY" ]; then
+            echo "::error::The ASSETS_KEY repository secret is missing, so the vehicles and sounds can't be unpacked. No release was published (an update without them would remove vehicles from players' games)."
+            exit 1
+          fi
+          tools/private_assets.sh unpack
+
       - name: Bake the island and build the APK
         env:
           GODOT: /home/runner/godot/godot

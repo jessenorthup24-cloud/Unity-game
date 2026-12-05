@@ -45,6 +45,10 @@ var big_pins: Array = []   # [place, icon, label]
 var menu_rows := {}
 var menu_open := false
 var map_open := false
+var garage_open := false
+var garage_root: Control
+var garage_cards := {}     # id -> HudButton
+var garage_btn: HudButton
 var _toast_time := 0.0
 var _disc_time := 0.0
 var _throttle := 0.0
@@ -217,6 +221,7 @@ func setup(g: Game) -> void:
 	_build_toasts()
 	_build_menu(root)
 	_build_map(root)
+	_build_garage(root)
 	car.impact.connect(func(i: float) -> void:
 		game.rig.shake(clampf(i / 10.0, 0.0, 1.0))
 		Settings.buzz(int(clampf(i * 6.0, 20.0, 70.0)), clampf(i / 10.0, 0.25, 1.0)))
@@ -267,6 +272,8 @@ func _build_controls() -> void:
 	button(r, true, DARK, 1, 1, bx - gap * 2, by, bs, bs, "lights", "", func() -> void:
 		car.light_mode = (car.light_mode + 1) % 3
 		show_toast("Headlights: " + ["Auto", "On", "Off"][car.light_mode], 1.4))
+	garage_btn = button(r, true, DARK, 1, 1, bx - gap * 4, by, bs, bs, "", "", open_garage)
+	garage_btn.icon = _car_icon()
 	button(r, true, DARK, 1, 1, bx - gap * 3, by, bs, bs, "camera", "", func() -> void:
 		game.rig.next_mode()
 		show_toast("Camera: " + CameraRig.MODE_NAMES[game.rig.mode], 1.2))
@@ -408,6 +415,10 @@ func _build_menu(root: Control) -> void:
 		close_overlays()
 		open_map())
 	y -= step
+	_menu_row(left, y, "garage", func() -> void:
+		close_overlays()
+		open_garage())
+	y -= step
 	_menu_row(left, y, "Skip to sunset", func() -> void: game.sky.set_time(18.1))
 	y -= step
 	_menu_row(left, y, "Skip to night", func() -> void: game.sky.set_time(22.5))
@@ -450,6 +461,7 @@ func _refresh_menu() -> void:
 		"haptics": "Vibration: " + ("On" if Settings.get_v("haptics") else "Off"),
 		"safe": "Safe mode: " + ("On" if Settings.get_v("safe") else "Off"),
 	}
+	t["garage"] = "Garage: " + str(car.spec.get("name", "Wagon"))
 	for k in t:
 		menu_rows[k].text = t[k]
 	var tilt: bool = Settings.get_v("tilt")
@@ -514,6 +526,102 @@ func _build_map(root: Control) -> void:
 	map_root.visible = false
 
 
+func _build_garage(root: Control) -> void:
+	garage_root = ColorRect.new()
+	(garage_root as ColorRect).color = Color(0.03, 0.05, 0.08, 0.9)
+	garage_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(garage_root)
+	stretch(garage_root)
+	var title := label(garage_root, "GARAGE", 60, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.85, 0.6), true)
+	place(title, 0.5, 1, 0, -70, 1000, 80)
+	var sub := label(garage_root, "Tap a vehicle to drive it. It appears right where you are.", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.65))
+	place(sub, 0.5, 1, 0, -125, 1400, 40)
+	var list := VehicleCatalog.available()
+	var cols := 5
+	var cw := 330.0
+	var ch := 250.0
+	for i in list.size():
+		var spec: Dictionary = list[i]
+		var col := i % cols
+		var row := i / cols
+		var n_in_row := mini(cols, list.size() - row * cols)
+		var x := (col - (n_in_row - 1) * 0.5) * (cw + 22.0)
+		var yy := -290.0 - row * (ch + 22.0)
+		var b := button(garage_root, false, Color(1, 1, 1, 0.09), 0.5, 1, x, yy, cw, ch, "", "", func() -> void: _pick_vehicle(spec), true)
+		b.pad = 0.0
+		var tex := TextureRect.new()
+		var ip := "res://vehicles/icons/%s.png" % spec.id
+		if ResourceLoader.exists(ip):
+			tex.texture = load(ip)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(tex)
+		tex.position = Vector2(10, 4)
+		tex.size = Vector2(cw - 20, ch - 62)
+		var nm := label(b, spec.name, 28, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE, true)
+		nm.position = Vector2(0, ch - 58)
+		nm.size = Vector2(cw, 40)
+		garage_cards[spec.id] = b
+	button(garage_root, true, Color(1, 1, 1, 0.15), 1, 1, -90, -90, 110, 110, "close", "", close_overlays, true)
+	garage_root.visible = false
+
+
+func open_garage() -> void:
+	if menu_open or map_open:
+		close_overlays()
+	garage_open = true
+	garage_root.visible = true
+	get_tree().paused = true
+	_release_all()
+	for id in garage_cards:
+		var sel: bool = id == car.spec.get("id", "")
+		garage_cards[id].base_col = Color(1.0, 0.62, 0.2, 0.42) if sel else Color(1, 1, 1, 0.09)
+		garage_cards[id].queue_redraw()
+
+
+func _pick_vehicle(spec: Dictionary) -> void:
+	close_overlays()
+	if spec.id != car.spec.get("id", ""):
+		game.swap_vehicle(spec)
+	show_toast("%s. %s" % [spec.name, spec.blurb], 3.0)
+
+
+## A simple car silhouette for the garage button (white on transparent, like the other icons).
+func _car_icon() -> Texture2D:
+	var n := 128
+	var img := Image.create(n, n, false, Image.FORMAT_LA8)
+	img.fill(Color(1, 1, 1, 0))
+	for y in n:
+		for x in n:
+			var u := x / float(n)
+			var v := y / float(n)
+			var on := false
+			# body
+			if v > 0.48 and v < 0.7 and u > 0.08 and u < 0.92:
+				on = true
+			# cabin (trapezoid)
+			if v > 0.3 and v <= 0.5:
+				var t := (v - 0.3) / 0.2
+				if u > lerpf(0.3, 0.2, t) and u < lerpf(0.68, 0.78, t):
+					on = true
+			# windows cut out
+			if v > 0.34 and v < 0.47:
+				var t2 := (v - 0.34) / 0.13
+				if (u > lerpf(0.34, 0.27, t2) and u < 0.47) or (u > 0.51 and u < lerpf(0.65, 0.71, t2)):
+					on = false
+			# wheels
+			for wx in [0.28, 0.72]:
+				var d := Vector2(u - wx, v - 0.7).length()
+				if d < 0.12:
+					on = d < 0.065 or d > 0.085
+				elif d < 0.14:
+					on = false
+			if on:
+				img.set_pixel(x, y, Color(1, 1, 1, 1))
+	return ImageTexture.create_from_image(img)
+
+
 func _travel_tap(pl: Dictionary) -> void:
 	if not game.is_found(pl.name):
 		show_toast("Undiscovered. Drive there to unlock fast travel.", 2.0)
@@ -544,8 +652,10 @@ func open_map() -> void:
 func close_overlays() -> void:
 	menu_open = false
 	map_open = false
+	garage_open = false
 	menu_root.visible = false
 	map_root.visible = false
+	garage_root.visible = false
 	get_tree().paused = false
 	_release_all()
 
@@ -575,7 +685,7 @@ func set_reset_hint(on: bool) -> void:
 
 # ------------------------------------------------------------------------------ input
 func _hit(p: Vector2) -> HudButton:
-	var overlay := menu_open or map_open
+	var overlay := menu_open or map_open or garage_open
 	for i in range(controls.size() - 1, -1, -1):
 		var c := controls[i]
 		if c.overlay != overlay:
@@ -630,7 +740,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:
-				if menu_open or map_open:
+				if menu_open or map_open or garage_open:
 					close_overlays()
 				else:
 					open_menu()
@@ -646,6 +756,11 @@ func _input(event: InputEvent) -> void:
 				car.light_mode = (car.light_mode + 1) % 3
 			KEY_H:
 				game.audio.horn()
+			KEY_G:
+				if garage_open:
+					close_overlays()
+				else:
+					open_garage()
 			KEY_R:
 				game.respawn_on_road()
 			KEY_T:
@@ -654,7 +769,7 @@ func _input(event: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if menu_open or map_open:
+		if menu_open or map_open or garage_open:
 			close_overlays()
 		else:
 			open_menu()

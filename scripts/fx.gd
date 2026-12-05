@@ -112,7 +112,7 @@ class Skids:
 		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		extra_cull_margin = 16384.0
 
-	func add(wheel: int, p: Vector3, n: Vector3, c: Color) -> void:
+	func add(wheel: int, p: Vector3, n: Vector3, c: Color, half_width := 0.32) -> void:
 		if last[wheel] == null:
 			last[wheel] = p
 			return
@@ -124,7 +124,7 @@ class Skids:
 			last[wheel] = p
 			return
 		var z := d
-		var x := n.cross(z).normalized() * 0.32
+		var x := n.cross(z).normalized() * half_width
 		var y := n
 		var mm := multimesh
 		mm.set_instance_transform(next, Transform3D(Basis(x, y, z), (a + p) * 0.5))
@@ -222,7 +222,12 @@ func _process(dt: float) -> void:
 			elif s == WorldData.S.SAND: mc = Color(0.58, 0.44, 0.3, ma)
 			elif soft: mc = Color(0.3, 0.24, 0.16, ma)
 			else: mc = Color(0.08, 0.08, 0.09, ma)
-			marks.add(i, car.contact[i] + car.contact_normal[i] * 0.04, car.contact_normal[i], mc)
+			if car.is_bike:
+				if i % 2 == 0 and car.grounded[i + 1]:
+					var mid: Vector3 = (car.contact[i] + car.contact[i + 1]) * 0.5
+					marks.add(i, mid + car.contact_normal[i] * 0.04, car.contact_normal[i], mc, 0.12)
+			else:
+				marks.add(i, car.contact[i] + car.contact_normal[i] * 0.04, car.contact_normal[i], mc, 0.32)
 		else:
 			marks.brk(i)
 	# splashes
@@ -236,7 +241,7 @@ func _process(dt: float) -> void:
 	_exhaust_timer -= dt
 	if _exhaust_timer <= 0.0 and (car.throttle_in > 0.5 or spd < 1.0):
 		_exhaust_timer = 0.05 if car.throttle_in > 0.5 else 0.35
-		exhaust.emit(car.global_transform * Vector3(0.5, 0.55, 2.3), car.global_basis.z * 1.5 + Vector3.UP * 0.3 + car.linear_velocity * 0.6,
+		exhaust.emit(car.global_transform * car.exhaust_pos, car.global_basis.z * 1.5 + Vector3.UP * 0.3 + car.linear_velocity * 0.6,
 			0.35, Color(0.7, 0.7, 0.72, 0.35 if car.throttle_in > 0.5 else 0.18), 1.0)
 	dust.step(dt)
 	splash.step(dt)

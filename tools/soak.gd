@@ -4,12 +4,15 @@ extends SceneTree
 ## xvfb-run godot --path . --script res://tools/soak.gd -- <seconds>
 
 var seconds := 90.0
+var vehicle := ""
 
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:
 		seconds = float(args[0])
+	if args.size() > 1:
+		vehicle = args[1]
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://startup_trace.txt"))
 	go()
 
@@ -37,6 +40,8 @@ func report(tag: String) -> void:
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
 		g.car.global_position.round() if g != null and g.car != null else Vector3.ZERO])
+	if g != null and g.car != null:
+		print("      %s up=%.2f wheels=%d speed=%.0f km/h lean=%.2f surf=%d" % [g.car.spec.id, g.car.global_basis.y.y, g.car.wheels_down, g.car.speed_kmh(), g.car.lean, g.car.main_surface])
 
 
 func go() -> void:
@@ -45,6 +50,8 @@ func go() -> void:
 	root.add_child(main)
 	while Game.inst == null or not Game.inst.ready_to_play:
 		await process_frame
+	if vehicle != "":
+		Game.inst.swap_vehicle(VehicleCatalog.get_spec(vehicle))
 	report("ready")
 	key(KEY_W, true)
 	var start := Time.get_ticks_msec()

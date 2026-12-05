@@ -11,6 +11,8 @@ func _initialize() -> void:
 		out = args[0]
 	DirAccess.make_dir_recursive_absolute(out)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://startup_trace.txt"))
+	Settings.set_v("vehicle", "classic")
+	Settings.save()
 	go()
 
 
@@ -93,4 +95,36 @@ func go() -> void:
 	Game.inst.sky.set_time(12.0)
 	await wait(2.0)
 	await shot("08_travel")
+	# garage: open it with the top button, tap the sport bike card, ride off
+	var g = Game.inst
+	var gb: Control = g.hud.garage_btn
+	var kk := Vector2(DisplayServer.window_get_size()).y / 1080.0
+	var ctr := gb.get_global_rect().get_center() * kk
+	touch(1, ctr, true)
+	touch(1, ctr, false)
+	await wait(0.4)
+	await shot("09_garage")
+	print("garage open: ", g.hud.garage_open)
+	var card: Control = g.hud.garage_cards["sportbike"]
+	var cc := card.get_global_rect().get_center() * kk
+	touch(2, cc, true)
+	touch(2, cc, false)
+	await wait(1.5)
+	print("now driving ", g.car.spec.id, " saved ", Settings.get_v("vehicle"))
+	key(KEY_W, true)
+	await wait(2.0)
+	key(KEY_D, true)
+	await wait(1.2)
+	await shot("10_bike_turn")
+	key(KEY_D, false)
+	await wait(1.5)
+	await shot("11_bike_chase")
+	key(KEY_W, false)
+	g.swap_vehicle(VehicleCatalog.get_spec("monster"))
+	g.sky.set_time(21.0)
+	await wait(1.5)
+	key(KEY_W, true)
+	await wait(2.0)
+	await shot("12_monster_night")
+	key(KEY_W, false)
 	quit()

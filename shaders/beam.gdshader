@@ -23,5 +23,9 @@ void vertex() {
 void fragment() {
 	float a = 1.0 - v_t;
 	a = a * a * (0.3 + 0.7 * v_facing);
-	ALBEDO = glow_out(COLOR.rgb * beam_color.rgb, a * (intensity + night_boost * br_night));
+	float k = a * (intensity + night_boost * br_night);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	k *= 0.45;   // sRGB-space blending makes the shafts read much stronger
+#endif
+	ALBEDO = glow_out(COLOR.rgb * beam_color.rgb, k);
 }

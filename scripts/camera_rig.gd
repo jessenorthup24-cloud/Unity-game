@@ -108,7 +108,7 @@ func _process(dt: float) -> void:
 		shake_off = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake * 0.15
 
 	if mode == 2:
-		global_position = car.global_transform * Vector3(0, 1.72, -0.45) + shake_off * 0.3
+		global_position = car.global_transform * car.hood_pos + shake_off * 0.3
 		global_basis = car.global_basis * Basis.from_euler(Vector3(deg_to_rad(-4.0 - _pitch_off * 0.3), deg_to_rad(-_yaw_off), 0))
 		fov = lerpf(fov, 70.0 + clampf(spd * 0.25, 0.0, 12.0) + _fov_kick, dt * 4.0)
 		return
@@ -124,13 +124,14 @@ func _process(dt: float) -> void:
 		fwd = fwd.slerp(v.normalized(), 0.35)
 	_heading = _heading.slerp(fwd, clampf(dt * (1.2 if car.wheels_down == 0 else 3.6), 0.0, 1.0)).normalized()
 	var is_far := mode == 1
-	var dist := (11.5 if is_far else 6.9) + spd * (0.05 if is_far else 0.035)
-	var height := 4.3 if is_far else 2.35
-	var target := car_pos + Vector3.UP * 1.35
+	var k := car.cam_scale
+	var dist := (11.5 if is_far else 6.9) * k + spd * (0.05 if is_far else 0.035)
+	var height := (4.3 if is_far else 2.35) * lerpf(1.0, k, 0.8)
+	var target := car_pos + Vector3.UP * 1.35 * lerpf(1.0, k, 0.6)
 	var dir_h := _heading.rotated(Vector3.UP, deg_to_rad(-_yaw_off))
 	var p := deg_to_rad(_pitch_off)
 	var orbit_dir := (dir_h * cos(p) + Vector3.DOWN * sin(p)).normalized()
-	var desired := target - orbit_dir * dist + Vector3.UP * (height - 1.35 + _pitch_off * 0.03)
+	var desired := target - orbit_dir * dist + Vector3.UP * (height - (target.y - car_pos.y) + _pitch_off * 0.03)
 	# keep out of terrain and walls
 	var dir := desired - target
 	var len := dir.length()
