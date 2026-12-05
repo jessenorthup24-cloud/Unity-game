@@ -14,6 +14,7 @@ namespace Backroads
         public static List<Structure> BuildAll()
         {
             var list = new List<Structure>();
+            list.Add(Trailheads());
             foreach (var p in Places.All)
             {
                 Structure s = null;
@@ -38,6 +39,40 @@ namespace Backroads
                 if (s != null) list.Add(s);
             }
             return list;
+        }
+
+        // ------------------------------------------------------------------------- trailheads
+        /// <summary>Trails that just stop in open country get an end: a log barrier across the track and
+        /// a signpost, so the end of the road looks deliberate.</summary>
+        static Structure Trailheads()
+        {
+            var st = new Structure("Trailheads");
+            var rng = new Rng(77);
+            foreach (var r in Roads.All)
+            {
+                if (r.name != "Turbine Track" && r.name != "Dune Trail") continue;
+                int n = r.p.Count;
+                if (n < 4) continue;
+                Vector3 e = r.p[n - 1];
+                Vector2 d2 = r.dir[n - 1];
+                Vector3 f = new Vector3(d2.x, 0, d2.y).normalized, side = new Vector3(f.z, 0, -f.x);
+                float yaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+                for (int k = -1; k <= 1; k += 2)
+                {
+                    Vector3 lp = e + f * 1.5f + side * (k * 1.25f); lp.y = G(lp.x, lp.z);
+                    st.Item("log_a", lp, yaw + 90f + rng.Value() * 8f, 1.05f, 0);
+                }
+                Vector3 sp = e + side * (r.halfWidth + 1.2f); sp.y = G(sp.x, sp.z);
+                st.Item("signpost", sp, yaw + 180f, 1f, 0);
+                // two stout posts the logs lean against
+                for (int k = -1; k <= 1; k += 2)
+                {
+                    Vector3 pp = e + f * 2.1f + side * (k * (r.halfWidth + 0.4f)); pp.y = G(pp.x, pp.z);
+                    st.mb.Box(pp + new Vector3(0, 0.45f, 0), new Vector3(0.22f, 1.1f, 0.22f), WoodDark);
+                    st.boxes.Add(new ColliderBox(pp + new Vector3(0, 0.45f, 0), new Vector3(0.24f, 1.1f, 0.24f), Quaternion.identity));
+                }
+            }
+            return st;
         }
 
         // ------------------------------------------------------------------------- helpers
@@ -177,6 +212,21 @@ namespace Backroads
                 st.Item("cafe", store, yaw, 1f, 2);
                 st.lights.Add(new LightSpot { pos = store + Quaternion.Euler(0, yaw, 0) * new Vector3(0, 3f, 6.2f), haloSize = 2f, range = 10f });
                 st.Item("p_jeep", OnGround(store.x + 9f, store.z + 2f), yaw + 90f);
+                // snack carts and a shady table out front
+                var sq = Quaternion.Euler(0, yaw, 0);
+                string[] carts = { "cart_popcorn", "cart_red", "umbrella_a" };
+                for (int k = 0; k < carts.Length; k++)
+                {
+                    Vector3 cp = store + sq * new Vector3(-7f + k * 3.4f, 0, 8.5f); cp.y = G(cp.x, cp.z);
+                    if (Roads.RoadDistAt(cp.x, cp.z) < 3f) continue;
+                    st.Item(carts[k], cp, yaw + (k == 2 ? 0f : 180f), 1f, 0);
+                    if (k == 2)
+                        for (int c2 = -1; c2 <= 1; c2 += 2)
+                        {
+                            Vector3 ch = cp + sq * new Vector3(c2 * 1.1f, 0, 0); ch.y = G(ch.x, ch.z);
+                            st.Item("camp_chair", ch, yaw + 90f * c2, 1f, 0);
+                        }
+                }
             }
             // chapel with steeple
             var chapel = At(p, 58f, -46f);
@@ -200,7 +250,8 @@ namespace Backroads
                 float a = rng.Value() * Mathf.PI * 2f, d = 22f + rng.Value() * 58f;
                 var pos = At(p, Mathf.Cos(a) * d, Mathf.Sin(a) * d);
                 pos.y = G(pos.x, pos.z);
-                string hid = Pack.Pick(rng, "house_a", "house_b", "house_c", "house_e", "house_f", "house_h", "house_i", "townhouse_a");
+                // (house_c is boarded up and house_e has a hole in its roof: not for a lived-in village)
+                string hid = Pack.Pick(rng, "house_a", "house_b", "house_f", "house_h", "house_i", "townhouse_a");
                 var hs = Pack.Size(hid);
                 float w = hs.x, dd = hs.z;
                 float r = Mathf.Max(w, dd) * 0.62f + 2.5f;
@@ -228,6 +279,17 @@ namespace Backroads
                 if (Free(yt, 2f)) { st.Item(Pack.Pick(rng, "oak_a", "oak_b", "apple", "oak_e"), yt, rng.Value() * 360f, 1f, 0); st.boxes.Add(new ColliderBox(yt + new Vector3(0, 2f, 0), new Vector3(0.6f, 4f, 0.6f), Quaternion.identity)); }
                 Vector3 fl = pos + q * new Vector3(w * 0.3f, 0, dd * 0.5f + 1.6f); fl.y = G(fl.x, fl.z);
                 st.Item(rng.Chance(0.5f) ? "rose_bush" : "flowers_red", fl, rng.Value() * 360f, 1f, 0);
+                // the family car (or bike) parked beside the house, and some yard clutter
+                if (rng.Chance(0.5f))
+                {
+                    Vector3 pk = pos + q * new Vector3(w * 0.5f + 2.6f, 0, dd * 0.2f); pk.y = G(pk.x, pk.z);
+                    if (Roads.RoadDistAt(pk.x, pk.z) > 3.5f) st.Item(rng.Chance(0.7f) ? "p_jeep" : "p_motorbike", pk, yaw + (rng.Chance(0.5f) ? 0f : 180f), 1f, 1);
+                }
+                if (rng.Chance(0.4f))
+                {
+                    Vector3 yc = pos + q * new Vector3(-w * 0.5f - 1.4f, 0, -dd * 0.4f); yc.y = G(yc.x, yc.z);
+                    st.Item(rng.Chance(0.5f) ? "wheelbarrow" : "barrel", yc, rng.Value() * 360f, 1f, 0);
+                }
                 houses++;
             }
             // little park: gazebo + benches + trees

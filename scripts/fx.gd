@@ -1,6 +1,7 @@
 class_name CarFx
 extends Node3D
-## Wheel dust/snow spray, water splashes, exhaust puffs and tire tracks.
+## Wheel dust/snow spray, water splashes, exhaust puffs, tire tracks, sparks from scraping metal
+## and smoke from a damaged engine.
 ## Particles are simulated here and drawn as MultiMesh billboards.
 
 var car: Car
@@ -8,7 +9,10 @@ var dust: Puffs
 var splash: Puffs
 var exhaust: Puffs
 var marks: Skids
+var sparks: Puffs
+var smoke: Puffs
 var _exhaust_timer := 0.0
+var _smoke_timer := 0.0
 
 
 class Puffs:
@@ -158,7 +162,21 @@ func _ready() -> void:
 	add_child(exhaust)
 	marks = Skids.new()
 	add_child(marks)
+	sparks = Puffs.new()
+	sparks.setup(160, load("res://materials/spark.tres"))
+	sparks.gravity = 0.9
+	sparks.size_from = 0.16
+	sparks.size_to = 0.05
+	sparks.fade_in = 0.01
+	add_child(sparks)
+	smoke = Puffs.new()
+	smoke.setup(120, load("res://materials/smoke.tres"))
+	smoke.gravity = -0.09
+	smoke.size_from = 0.6
+	smoke.size_to = 3.2
+	add_child(smoke)
 	car.landed.connect(_on_landed)
+	car.impact.connect(_on_impact)
 
 
 static func dust_color(s: int) -> Array:
@@ -188,8 +206,34 @@ func _on_landed(air: float) -> void:
 			dust.emit(car.contact[i] + _rand_sphere() * 0.4, (_rand_sphere() + Vector3.UP) * 2.5, randf_range(0.8, 1.6), c, 1.4)
 
 
+## Sparks fly from hard hits.
+func _on_impact(s: float) -> void:
+	if s < 5.0:
+		return
+	var p := car.scrape_point if car.scraping > 0.0 else car.global_position
+	for k in int(clampf(s, 5.0, 24.0)):
+		sparks.emit(p + _rand_sphere() * 0.3, _rand_sphere() * randf_range(2.0, 6.0) + Vector3.UP * 2.0, 1.0,
+			Color(1.0, 0.7, 0.3, 1.0), randf_range(0.25, 0.6))
+
+
 func _process(dt: float) -> void:
 	var spd := absf(car.speed)
+	# metal grinding on the road: a shower of sparks behind the scrape
+	if car.scraping > 0.15:
+		var n := int(floor(car.scraping * 90.0 * dt + randf()))
+		for k in n:
+			sparks.emit(car.scrape_point + _rand_sphere() * 0.15, -car.linear_velocity * randf_range(0.05, 0.25) + _rand_sphere() * 2.0 + Vector3.UP * 1.2,
+				1.0, Color(1.0, 0.75, 0.35, 1.0), randf_range(0.2, 0.45))
+	# a damaged engine smokes: grey wisps, then thick black smoke
+	var dmg := car.damage
+	if dmg != null and dmg.engine < 0.55:
+		_smoke_timer -= dt
+		if _smoke_timer <= 0.0:
+			var e := dmg.engine
+			_smoke_timer = lerpf(0.05, 0.22, e / 0.55)
+			var grey := lerpf(0.12, 0.6, clampf(e / 0.55, 0.0, 1.0))
+			smoke.emit(car.global_transform * car.engine_pos + _rand_sphere() * 0.25, Vector3.UP * randf_range(1.0, 2.0) + car.linear_velocity * 0.7 + _rand_sphere() * 0.4,
+				lerpf(1.4, 0.7, e / 0.55), Color(grey, grey, grey * 1.02, lerpf(0.75, 0.35, e / 0.55)), randf_range(1.6, 2.6))
 	var back := car.global_basis.z * 0.4
 	for i in 4:
 		var rear := i >= 2
@@ -246,3 +290,5 @@ func _process(dt: float) -> void:
 	dust.step(dt)
 	splash.step(dt)
 	exhaust.step(dt)
+	sparks.step(dt)
+	smoke.step(dt)

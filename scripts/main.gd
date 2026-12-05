@@ -18,6 +18,7 @@ var audio: GameAudio
 var ambient: Ambient
 var train: Train
 var runtime: WorldRuntime
+var loose: LooseProps
 var fx: CarFx
 var ready_to_play := false
 var found := {}
@@ -255,6 +256,11 @@ func _setup() -> void:
 	add_child(runtime)
 	runtime.cam = rig
 	runtime.setup(world)
+	loose = LooseProps.new()
+	loose.name = "Loose"
+	add_child(loose)
+	print("loose objects: %d" % loose.setup(world, car))
+	car.wrecked.connect(_on_wrecked)
 	train = Train.new()
 	add_child(train)
 	if not train.setup():
@@ -335,6 +341,44 @@ func swap_vehicle(spec: Dictionary) -> void:
 	Settings.set_v("vehicle", car.spec.id)
 	Settings.save()
 	rig.snap()
+
+
+## Rights a flipped vehicle where it lies (the reset button), unless it fell off the world.
+func flip_upright() -> void:
+	var p := car.global_position
+	if p.y < -10.0 or not WorldData.in_world(p.x, p.z):
+		respawn_on_road()
+		return
+	var f := -car.global_basis.z
+	f.y = 0.0
+	if f.length_squared() < 0.02:
+		f = car.global_basis.y.cross(Vector3.UP).cross(Vector3.UP)
+		f.y = 0.0
+	if f.length_squared() < 0.02:
+		f = Vector3.FORWARD
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 2.5, p + Vector3.DOWN * 6.0, 1)
+	var hit := car.get_world_3d().direct_space_state.intersect_ray(q)
+	var g: float = hit.position.y if not hit.is_empty() else WorldData.ground_height(p.x, p.z)
+	car.teleport(Vector3(p.x, g + 1.0, p.z), Basis.looking_at(f.normalized(), Vector3.UP))
+	if rig != null:
+		rig.snap()
+
+
+func repair_vehicle() -> void:
+	car.repair()
+	hud.show_toast("Repaired", 1.5)
+
+
+func _on_wrecked(what: String) -> void:
+	match what:
+		"engine":
+			hud.show_toast("The engine has died. Tap REPAIR to fix it.", 3.5)
+			Settings.buzz(120, 1.0)
+		"smoke":
+			hud.show_toast("The engine is smoking", 2.0)
+		"wheel":
+			hud.show_toast("You lost a wheel!", 2.0)
+			Settings.buzz(80, 0.9)
 
 
 func respawn_on_road() -> void:

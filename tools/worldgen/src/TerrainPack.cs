@@ -30,7 +30,7 @@ namespace Backroads
 
         static void Put(ChunkData cd, string id, Vector3 p, float s, Rng rng, float sink = 0.06f)
         {
-            cd.inst.Add(new PackInst { id = id, pos = p - new Vector3(0, sink * s, 0), yaw = rng.Value() * 360f, scale = s });
+            cd.inst.Add(new PackInst { id = id, pos = p - new Vector3(0, sink * s, 0), yaw = rng.Value() * 360f, scale = s, collide = Pack.AutoCollide(id, 0) });
         }
 
         /// <summary>A pack tree with a matching far-LOD stand-in and trunk collider.</summary>
@@ -50,12 +50,15 @@ namespace Backroads
             cd.trees++;
         }
 
+        /// <summary>A pack rock. Its own mesh is the collider: boulders too heavy to shift (over ~30 t) are
+        /// fixed exact colliders, anything smaller is a loose rigid body that a car can shove, roll or
+        /// get wrecked by. Big ones keep a procedural far stand-in.</summary>
         static void PackRock(ChunkData cd, string id, Vector3 p, float s, Rng rng, Color32 c)
         {
-            Put(cd, id, p, s, rng, 0.12f);
             var sz = Pack.Size(id) * s;
-            // far stand-in for big rocks, collider for anything you could hit
-            Props.Rock(null, sz.x > 1.8f ? cd.propsFar : null, cd.propCol, p, new Vector3(sz.x * 0.8f, sz.y * 1.1f, sz.z * 0.8f), rng, c, false);
+            float tonnes = sz.x * sz.y * sz.z * 0.42f * 2.6f;
+            cd.inst.Add(new PackInst { id = id, pos = p - new Vector3(0, 0.12f * s, 0), yaw = rng.Value() * 360f, scale = s, collide = tonnes > 30f ? 2 : 3 });
+            if (sz.x > 1.8f) Props.Rock(null, cd.propsFar, null, p, new Vector3(sz.x * 0.8f, sz.y * 1.1f, sz.z * 0.8f), rng, c, false);
             cd.rocks++;
         }
 

@@ -119,6 +119,9 @@ for zone, items in sorted(by_zone.items()):
                 if use_attr and ca is not None:
                     d = ca.data[li if ca.domain == 'CORNER' else vi].color
                     rgb = [rgb[0] * d[0], rgb[1] * d[1], rgb[2] * d[2]]
+                tint = getattr(picks, "TINT", {}).get(pid)
+                if tint:
+                    rgb = [rgb[0] * tint[0], rgb[1] * tint[1], rgb[2] * tint[2]]
                 if emi in images:
                     e = images[emi].at(uv[0], uv[1])
                     if e[0] + e[1] + e[2] > 0.15:

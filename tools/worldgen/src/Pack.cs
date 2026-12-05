@@ -13,7 +13,7 @@ namespace Backroads
         public Vector3 pos;
         public float yaw;      // Unity yaw in degrees of the item's own frame (its front is local -Z)
         public float scale;
-        public int collide;    // 0 none, 1 box (baked), 2 exact mesh collider (built in Godot)
+        public int collide;    // 0 none, 1 box (baked), 2 exact mesh collider (built in Godot), 3 loose physics object
     }
 
     /// <summary>
@@ -65,6 +65,25 @@ namespace Backroads
             var s = Size(p.id) * p.scale;
             var q = Quaternion.Euler(0, p.yaw, 0);
             return new ColliderBox(p.pos + new Vector3(0, s.y * 0.5f, 0), new Vector3(s.x * shrink, s.y, s.z * shrink), q);
+        }
+
+        /// <summary>Movable props: frozen in place until something touches them, then real rigid bodies
+        /// with a fitting mass (Godot LooseProps). Rocks decide by size in TerrainMesher.PackRock.</summary>
+        public static readonly HashSet<string> LooseIds = new HashSet<string> {
+            "barrel", "bucket", "beach_ball", "camp_chair", "deck_chair", "hay_roll", "hay_stack", "lantern",
+            "lifebuoy", "sled", "slalom_flag", "surfboard_a", "surfboard_b", "wagon_wheel", "wheelbarrow",
+            "wood_pile", "signpost", "scarecrow", "snowman", "fence_rail", "picket_fence", "picket_gate",
+            "canoe", "sleeping_bag", "umbrella_a", "umbrella_b", "log_a", "log_b", "log_c", "log_bench",
+            "hitching_post", "cart_blue", "cart_red", "cart_popcorn",
+        };
+        /// <summary>Small fixed things you can still hit: exact static colliders.</summary>
+        public static readonly HashSet<string> SolidIds = new HashSet<string> { "stump_a", "stump_b", "snow_stump", "log_pile", "firepit", "campfire" };
+
+        public static int AutoCollide(string id, int collide)
+        {
+            if (LooseIds.Contains(id)) return 3;
+            if (SolidIds.Contains(id)) return 2;
+            return collide;
         }
 
         public static string Pick(Rng rng, params string[] ids) { return ids[Mathf.Min(ids.Length - 1, (int)(rng.Value() * ids.Length))]; }

@@ -1,33 +1,39 @@
 class_name Car
 extends RigidBody3D
-## Raycast-suspension vehicle: spring/damper per wheel, friction circle per surface, AWD 40/60,
-## handbrake drifts, air control, anti-roll bars, downforce, buoyancy. Forward is -Z.
-## Every vehicle in VehicleCatalog drives on four suspension rays; motorcycles use a narrow
-## track, keep themselves upright and lean their model (and rider) into the bends.
+## Raycast-suspension vehicle tuned for weight: soft springs with bump and rebound damping, a
+## slip-angle tire model with load sensitivity and a friction circle per surface, FWD/RWD/AWD
+## drivetrains, a power-limited engine, brake bias, anti-roll bars and a body that leans and
+## dives on its springs. Crashes dent and scrape the body, break lamps and knock off bumpers
+## and wheels (see CarDamage). Forward is -Z.
+## Motorcycles drive on four rays on a narrow track, keep themselves upright and lean their
+## model (and rider) into the bends.
 
 signal landed(air_time: float)
 signal impact(strength: float)
 signal vehicle_changed
+signal wrecked(what: String)
 
 const CLASSIC_MOUNTS := [Vector3(-0.86, 0.86, -1.36), Vector3(0.86, 0.86, -1.36), Vector3(-0.86, 0.86, 1.3), Vector3(0.86, 0.86, 1.3)]
-const GRIP := [1.18, 0.86, 0.9, 0.74, 0.8, 0.6, 0.2, 0.95, 1.0, 1.1, 0.6]
+const GRIP := [1.02, 0.76, 0.79, 0.64, 0.7, 0.53, 0.18, 0.86, 0.9, 0.97, 0.55]
 const DRAG := [0.15, 0.5, 0.6, 2.2, 0.9, 1.4, 0.15, 0.15, 0.15, 0.15, 0.15]
 const LOOSE := [false, true, true, true, true, true, false, true, false, false, false]
 const GEAR_TOP := [0.0, 9.0, 17.0, 26.0, 35.0, 99.0]
-const SPRING_PER_KG := 26.7
+const SPRING_PER_KG := 18.0
 const STATIC_SAG := 9.81 / 4.0 / SPRING_PER_KG
+const LOOSE_LAYER := 8
 
 var rest_length := 0.5
-var spring_k := 36000.0
-var damper := 3700.0
-var anti_roll := 9000.0
+var spring_k := 24000.0
+var damper := 2500.0
+var anti_roll := 7000.0
 var max_steer := 34.0
-var engine_force := 9200.0
-var brake_force := 16000.0
+var engine_force := 7500.0
+var brake_force := 13500.0
 var top_speed := 45.0
-var reverse_top := 11.0
+var reverse_top := 10.0
 var grip_road := 1.0
 var grip_off := 1.0
+var front_share := 0.4
 
 # the current vehicle
 var spec: Dictionary = {}
@@ -39,6 +45,7 @@ var front_z := -2.3
 var rear_z := 2.3
 var exhaust_pos := Vector3(0.5, 0.55, 2.3)
 var hood_pos := Vector3(0, 1.72, -0.45)
+var engine_pos := Vector3(0, 1.1, -1.5)   # where a damaged engine smokes from
 var cam_scale := 1.0
 var lean := 0.0
 
@@ -69,6 +76,10 @@ var contact_normal := [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP]
 var surface := [0, 0, 0, 0]
 var wheel_slip := [0.0, 0.0, 0.0, 0.0]
 var compression := [0.0, 0.0, 0.0, 0.0]
+var scraping := 0.0       # body sliding on something (sparks, grinding)
+var scrape_point := Vector3.ZERO
+var wreck_timer := 0.0    # bikes: rider lost balance after a big hit
+var misfiring := false    # a damaged engine cutting out for a moment
 
 var _steer_smooth := 0.0
 var _exposure := 1.0
@@ -81,19 +92,32 @@ var _shift_timer := 0.0
 var _was_air := false
 var _last_vel := Vector3.ZERO
 var _surf_cache := {}
+var _prev_lin := Vector3.ZERO
+var _prev_ang := Vector3.ZERO
+var _hits: Array = []        # [global pos, dir the car was pushed, strength] from the last step
+var _scrapes: Array = []     # [global pos, sliding speed]
+var _acc_f := Vector3.ZERO   # smoothed local acceleration (body sway)
+var _sway := Vector2.ZERO    # pitch, roll
+var _sway_v := Vector2.ZERO
+var _misfire := 0.0
 
 var model: Node3D
+var body_node: Node3D        # the sprung body: leans and dives (wheels stay on the ground)
 var vis_wheels: Array = []   # {pivot, spin, mounts, steer, flip}
 var shapes: Array[Node] = []
 var paint_mats: Array[ShaderMaterial] = []
 var light_mats: Array[ShaderMaterial] = []
 var mat_head: ShaderMaterial
 var mat_tail: ShaderMaterial
-var beams: MeshInstance3D
+var beams: Node3D            # one beam mesh per headlamp (meta "side")
 var head_light: SpotLight3D
+var damage: CarDamage
 var ray := PhysicsRayQueryParameters3D.new()
 var _mass_k := 1.0
 var _mat_cache := {}
+var _sway_pivot := Vector3(0, 0.45, 0)
+var _damage_meshes: Array[MeshInstance3D] = []
+var _albedo_damage := false
 
 
 func speed_kmh() -> float:
@@ -102,22 +126,24 @@ func speed_kmh() -> float:
 
 func _ready() -> void:
 	collision_layer = 2
-	collision_mask = 1 | 4
+	collision_mask = 1 | 4 | LOOSE_LAYER | 16   # 16: light loose props (see LooseProps)
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
-	linear_damp = 0.02
-	angular_damp = 0.6
+	# no blanket damping: drag, rolling resistance and tire forces do that job
+	linear_damp = 0.0
+	angular_damp = 0.12
 	continuous_cd = true
 	contact_monitor = true
-	max_contacts_reported = 4
+	max_contacts_reported = 8
 	can_sleep = false
 	var pm := PhysicsMaterial.new()
-	pm.friction = 0.25
-	pm.bounce = 0.05
+	pm.friction = 0.55
+	pm.bounce = 0.04
 	physics_material_override = pm
-	ray.collision_mask = 1
+	ray.collision_mask = 1 | LOOSE_LAYER
 	ray.hit_back_faces = true
+	ray.exclude = [get_rid()]
 	head_light = SpotLight3D.new()
 	head_light.rotation_degrees = Vector3(-7, 0, 0)
 	head_light.spot_range = 60.0
@@ -134,6 +160,7 @@ func _ready() -> void:
 
 
 ## Swaps the vehicle in place (same node, so everything holding a reference keeps working).
+## Also how a vehicle gets repaired: it is rebuilt from scratch.
 func set_vehicle(s: Dictionary) -> void:
 	if s.kind != "classic" and not ResourceLoader.exists("res://vehicles/%s.glb" % s.id):
 		s = VehicleCatalog.LIST[0]
@@ -141,6 +168,9 @@ func set_vehicle(s: Dictionary) -> void:
 	is_bike = s.kind == "bike"
 	if model != null:
 		model.queue_free()
+	if damage != null:
+		damage.queue_free()
+		damage = null
 	for c in shapes:
 		c.queue_free()
 	shapes.clear()
@@ -148,31 +178,62 @@ func set_vehicle(s: Dictionary) -> void:
 	paint_mats.clear()
 	light_mats.clear()
 	_mat_cache.clear()
+	_damage_meshes.clear()
 	mat_head = null
 	mat_tail = null
 	lean = 0.0
+	wreck_timer = 0.0
 	mass = s.mass
 	_mass_k = mass / 1350.0
 	spring_k = mass * SPRING_PER_KG * s.soft
-	damper = mass * 2.74 * sqrt(s.soft)
-	anti_roll = mass * float(s.get("roll", 9.0 if is_bike else 6.7))
+	damper = mass * 1.9 * sqrt(s.soft)
+	anti_roll = mass * float(s.get("roll", 9.0 if is_bike else 5.2))
 	rest_length = s.susp
-	engine_force = mass * s.accel
-	brake_force = mass * 11.85
+	engine_force = mass * s.accel * 0.84
+	brake_force = mass * 10.5
 	top_speed = s.top
+	reverse_top = minf(11.0, s.top * 0.25)
 	max_steer = s.steer
 	grip_road = s.grip
 	grip_off = s.offroad
+	match String(s.get("drive", "awd")):
+		"fwd": front_share = 1.0
+		"rwd": front_share = 0.0
+		_: front_share = 0.4
 	model = Node3D.new()
 	model.name = "Model"
 	add_child(model)
+	body_node = Node3D.new()
+	body_node.name = "Body"
+	model.add_child(body_node)
+	beams = Node3D.new()
+	beams.name = "Beams"
+	beams.visible = false
+	body_node.add_child(beams)
 	if s.kind == "classic":
 		_build_classic()
 	else:
 		_build_model("res://vehicles/%s.glb" % s.id)
 	var sag: float = STATIC_SAG / float(s.soft)
 	_susp_len.fill(rest_length - sag)
+	_sway_pivot = Vector3(0, radius[0], (mounts[0].z + mounts[2].z) * 0.5)
+	_sway = Vector2.ZERO
+	_sway_v = Vector2.ZERO
+	damage = CarDamage.new()
+	damage.name = "Damage"
+	add_child(damage)
+	damage.setup(self, _damage_meshes, _albedo_damage)
 	vehicle_changed.emit()
+
+
+func repair() -> void:
+	var xf := global_transform
+	var lv := linear_velocity
+	var av := angular_velocity
+	set_vehicle(spec)
+	global_transform = xf
+	linear_velocity = lv
+	angular_velocity = av
 
 
 func _add_box(sz: Vector3, pos: Vector3) -> void:
@@ -197,7 +258,7 @@ func _mesh(name: String, mat: Material, parent: Node3D, shadows := true) -> Mesh
 func _build_classic() -> void:
 	mounts.assign(CLASSIC_MOUNTS)
 	radius = PackedFloat32Array([0.44, 0.44, 0.44, 0.44])
-	center_of_mass = Vector3(0, 0.52, -0.08)
+	center_of_mass = Vector3(0, 0.6, -0.08)
 	_add_box(Vector3(1.9, 0.72, 4.3), Vector3(0, 0.98, 0))
 	_add_box(Vector3(1.7, 0.66, 2.5), Vector3(0, 1.62, 0.75))
 	var paint: ShaderMaterial = load("res://materials/car_paint.tres").duplicate()
@@ -205,12 +266,27 @@ func _build_classic() -> void:
 	paint_mats.assign([paint, glass])
 	mat_head = load("res://materials/car_head.tres").duplicate()
 	mat_tail = load("res://materials/car_tail.tres").duplicate()
-	_mesh("car_body", paint, model)
-	_mesh("car_glass", glass, model)
-	_mesh("car_head", mat_head, model, false)
-	_mesh("car_tail", mat_tail, model, false)
-	beams = _mesh("car_beams", load("res://materials/car_beams.tres"), model, false)
-	beams.visible = false
+	var b := _mesh("car_body", paint, body_node)
+	var g := _mesh("car_glass", glass, body_node)
+	var h := _mesh("car_head", mat_head, body_node, false)
+	var t := _mesh("car_tail", mat_tail, body_node, false)
+	h.set_meta("light", true)
+	t.set_meta("light", true)
+	_damage_meshes.assign([b, g, h, t])
+	_albedo_damage = true
+	# split the beam cone mesh into one per headlamp so each can go dark on its own
+	var bm: Mesh = load("res://world/meshes/car_beams.res")
+	var arr := bm.surface_get_arrays(0)
+	for side in [-1.0, 1.0]:
+		var mesh := _filter_side(arr, side)
+		if mesh == null:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = load("res://materials/car_beams.tres")
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.set_meta("side", side)
+		beams.add_child(mi)
 	var wheel_mesh: Mesh = load("res://world/meshes/car_wheel.res")
 	for i in 4:
 		var pivot := Node3D.new()
@@ -220,14 +296,36 @@ func _build_classic() -> void:
 		spin.mesh = wheel_mesh
 		spin.material_override = load("res://materials/world.tres")
 		pivot.add_child(spin)
-		vis_wheels.append({"pivot": pivot, "spin": spin, "mounts": [i], "steer": i < 2, "flip": mounts[i].x > 0.0})
+		vis_wheels.append({"pivot": pivot, "spin": spin, "mounts": [i], "steer": i < 2, "flip": mounts[i].x > 0.0, "r": 0.44, "w": 0.3})
 	size = Vector3(1.9, 1.95, 4.6)
 	front_z = -2.3
 	rear_z = 2.3
 	exhaust_pos = Vector3(0.5, 0.55, 2.3)
 	hood_pos = Vector3(0, 1.72, -0.45)
+	engine_pos = Vector3(0, 1.15, -1.55)
 	cam_scale = 1.0
 	head_light.position = Vector3(0, 1.05, -2.3)
+
+
+## The triangles of a (non-indexed) mesh on one side of x = 0.
+static func _filter_side(arr: Array, side: float) -> ArrayMesh:
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx = arr[Mesh.ARRAY_INDEX]
+	var keep := PackedInt32Array()
+	var tri_n: int = (idx as PackedInt32Array).size() / 3 if idx != null else v.size() / 3
+	for t in tri_n:
+		var a: int = idx[t * 3] if idx != null else t * 3
+		var b: int = idx[t * 3 + 1] if idx != null else t * 3 + 1
+		var c: int = idx[t * 3 + 2] if idx != null else t * 3 + 2
+		if (v[a].x + v[b].x + v[c].x) * side > 0.0:
+			keep.append_array([a, b, c])
+	if keep.is_empty():
+		return null
+	var out := arr.duplicate()
+	out[Mesh.ARRAY_INDEX] = keep
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	return m
 
 
 func _vehicle_material(src: Material) -> ShaderMaterial:
@@ -277,8 +375,8 @@ func _build_model(path: String) -> void:
 		var w := n as MeshInstance3D
 		var idx := w.name.trim_prefix("Wheel_")
 		var fix := inst.find_child("WheelFix_" + idx, true, false) as MeshInstance3D
-		var r := w.mesh.get_aabb().size.y * 0.5
-		found.append({"node": w, "fix": fix, "pos": w.position, "r": r})
+		var wa := w.mesh.get_aabb()
+		found.append({"node": w, "fix": fix, "pos": w.position, "r": wa.size.y * 0.5, "w": wa.size.x})
 	found.sort_custom(func(a, b) -> bool: return a.pos.z < b.pos.z)
 	var model_body := body.duplicate() as MeshInstance3D
 	model_body.transform = Transform3D.IDENTITY
@@ -286,8 +384,10 @@ func _build_model(path: String) -> void:
 	for c in model_body.get_children():
 		model_body.remove_child(c)
 		c.free()
-	model.add_child(model_body)
+	body_node.add_child(model_body)
 	_apply_materials(model_body)
+	_damage_meshes.assign([model_body])
+	_albedo_damage = false
 	var sag := STATIC_SAG / float(spec.soft)
 	mounts.clear()
 	radius = PackedFloat32Array()
@@ -333,7 +433,8 @@ func _build_model(path: String) -> void:
 	shapes.append(cs)
 	var r0: float = radius[0]
 	var zc := (mounts[0].z + mounts[2].z) * 0.5
-	center_of_mass = Vector3(0, clampf(r0 + 0.12 + size.y * 0.06, 0.35, 1.3), zc)
+	# centre of mass about a quarter of the way up the body: tall vans and trucks lean and can tip
+	center_of_mass = Vector3(0, clampf(aabb.position.y + aabb.size.y * 0.27, r0 + 0.05, 0.98), zc)
 	if is_bike:
 		center_of_mass.y = r0 + 0.1
 	if spec.has("com_y"):
@@ -345,6 +446,7 @@ func _build_model(path: String) -> void:
 	_build_beams(lamps)
 	exhaust_pos = Vector3(0.15 if is_bike else size.x * 0.25, r0 * (1.1 if is_bike else 0.9), rear_z - (0.25 if is_bike else 0.02))
 	hood_pos = Vector3(0, aabb.end.y - 0.12, front_z * 0.15) if not is_bike else Vector3(0, 1.55, -0.15)
+	engine_pos = Vector3(0, aabb.position.y + aabb.size.y * 0.5, front_z * 0.62) if not is_bike else Vector3(0, r0 * 1.4, 0.0)
 	cam_scale = clampf(maxf(size.z / 4.6, size.y / 1.9), 0.85, 1.6) if not is_bike else 0.72
 	_add_rider()
 	inst.free()
@@ -363,7 +465,7 @@ func _add_wheel_visual(wd: Dictionary, ms: Array, steer: bool) -> void:
 		fix.transform = Transform3D.IDENTITY
 		pivot.add_child(fix)
 		_apply_materials(fix)
-	vis_wheels.append({"pivot": pivot, "spin": spin, "mounts": ms, "steer": steer, "flip": false, "base": wd.pos})
+	vis_wheels.append({"pivot": pivot, "spin": spin, "mounts": ms, "steer": steer, "flip": false, "base": wd.pos, "r": wd.r, "w": wd.w})
 
 
 ## Headlamp centers: the light-material vertices near the nose, one per side.
@@ -401,11 +503,11 @@ func _find_headlamps(body: MeshInstance3D, aabb: AABB) -> Array:
 
 
 func _build_beams(lamps: Array) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_color(Color(1.0, 0.94, 0.82))
 	for o3 in lamps:
 		var o: Vector3 = o3
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_color(Color(1.0, 0.94, 0.82))
 		var side := signf(o.x) if absf(o.x) > 0.1 else 0.0
 		var e := o + Vector3(side * 1.2, -0.6, -13.0)
 		for k in 6:
@@ -416,13 +518,13 @@ func _build_beams(lamps: Array) -> void:
 			var q := [o + r0 * 0.1, e + r0 * 2.6, e + r1 * 2.6, o + r1 * 0.1]
 			for t in [0, 1, 2, 0, 2, 3]:
 				st.add_vertex(q[t])
-	st.generate_normals()
-	beams = MeshInstance3D.new()
-	beams.mesh = st.commit()
-	beams.material_override = load("res://materials/car_beams.tres")
-	beams.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	beams.visible = false
-	model.add_child(beams)
+		st.generate_normals()
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = load("res://materials/car_beams.tres")
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.set_meta("side", side)
+		beams.add_child(mi)
 
 
 func _add_rider() -> void:
@@ -434,7 +536,7 @@ func _add_rider() -> void:
 		var m := mi as MeshInstance3D
 		var copy := m.duplicate() as MeshInstance3D
 		copy.transform = m.global_transform if m.is_inside_tree() else _accum(m, inst)
-		model.add_child(copy)
+		body_node.add_child(copy)
 		_apply_materials(copy)
 	inst.free()
 
@@ -461,7 +563,13 @@ func teleport(pos: Vector3, basis_: Basis) -> void:
 		_susp_len[i] = rest_length - STATIC_SAG / float(spec.get("soft", 1.0))
 	air_time = 0.0
 	lean = 0.0
+	wreck_timer = 0.0
 	_last_vel = Vector3.ZERO
+	_prev_lin = Vector3.ZERO
+	_prev_ang = Vector3.ZERO
+	_hits.clear()
+	_scrapes.clear()
+	_acc_f = Vector3.ZERO
 
 
 func _surface_of(hit: Dictionary) -> int:
@@ -473,13 +581,60 @@ func _surface_of(hit: Dictionary) -> int:
 		return WorldData.surface_at(p.x, p.z, p.y, hit.normal.y)
 	var id: int = col.get_instance_id()
 	if not _surf_cache.has(id):
-		_surf_cache[id] = WorldData.surface_from_name(col.get_meta("surface", "Concrete"))
+		_surf_cache[id] = WorldData.surface_from_name(col.get_meta("surface", "Rock" if col is RigidBody3D else "Concrete"))
 	return _surf_cache[id]
 
 
 func _point_velocity(p: Vector3) -> Vector3:
 	var com := global_transform * center_of_mass
 	return linear_velocity + angular_velocity.cross(p - com)
+
+
+## Engine output after damage: full power until the engine is hurt, then weaker, misfiring and dead.
+func engine_power() -> float:
+	if damage == null:
+		return 1.0
+	var e := damage.engine
+	if e <= 0.0:
+		return 0.0
+	return clampf(0.3 + e * 0.9, 0.0, 1.0)
+
+
+## Contacts of the last step: crash strength = how hard the body was shoved at each contact.
+func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
+	var lin := st.linear_velocity
+	var ang := st.angular_velocity
+	var n := st.get_contact_count()
+	if n > 0:
+		var com := st.transform.origin + st.center_of_mass
+		var restore := false
+		for i in n:
+			var obj := st.get_contact_collider_object(i)
+			var p := st.get_contact_local_position(i)
+			# loose props start frozen: the first touch sets them free and the car carries on as if
+			# it had hit a free object (the next step resolves the real, dynamic collision)
+			if obj is RigidBody3D and (obj as RigidBody3D).freeze and obj.has_meta("loose"):
+				LooseProps.wake(obj as RigidBody3D)
+				restore = true
+				continue
+			var nrm := st.get_contact_local_normal(i)
+			var r := p - com
+			var dv := (lin + ang.cross(r)) - (_prev_lin + _prev_ang.cross(r))
+			var s := absf(dv.dot(nrm))
+			if s > 1.6:
+				_hits.append([p, nrm * signf(dv.dot(nrm)), s])
+			var other := st.get_contact_collider_velocity_at_position(i)
+			var rel := lin + ang.cross(r) - other
+			var vt := rel - nrm * rel.dot(nrm)
+			if vt.length() > 2.5:
+				_scrapes.append([p, vt.length()])
+		if restore:
+			st.linear_velocity = _prev_lin
+			st.angular_velocity = _prev_ang
+			lin = _prev_lin
+			ang = _prev_ang
+	_prev_lin = lin
+	_prev_ang = ang
 
 
 func _physics_process(dt: float) -> void:
@@ -490,6 +645,8 @@ func _physics_process(dt: float) -> void:
 	speed = vel.dot(fwd_car)
 	var abs_speed := absf(speed)
 	var space := get_world_3d().direct_space_state
+	var power := engine_power()
+	wreck_timer = maxf(0.0, wreck_timer - dt)
 
 	# ---------------- driver intent
 	var drive := 0.0
@@ -506,9 +663,22 @@ func _physics_process(dt: float) -> void:
 		elif throttle_in < 0.01:
 			drive = -brake_in
 			reversing = true
-	var steer_rate := 3.4 if absf(steer_in) > absf(_steer_smooth) else 5.5
+	# a weak engine stumbles
+	if power < 0.6 and power > 0.0:
+		_misfire -= dt
+		if _misfire < -randf_range(0.6, 2.5) * (power + 0.3):
+			_misfire = randf_range(0.08, 0.25)
+		if _misfire > 0.0:
+			drive *= 0.1
+	misfiring = _misfire > 0.0 and power < 0.6 and power > 0.0 and throttle_in > 0.3
+	drive *= power
+	# heavy cars take a moment to answer the wheel; less lock at speed
+	var steer_rate := 2.4 if absf(steer_in) > absf(_steer_smooth) else 3.6
 	_steer_smooth = move_toward(_steer_smooth, steer_in, steer_rate * dt)
-	var steer_angle := deg_to_rad(_steer_smooth * max_steer * lerpf(1.0, 0.34, clampf(abs_speed / 38.0, 0.0, 1.0)))
+	var steer_angle := deg_to_rad(_steer_smooth * max_steer * lerpf(1.0, 0.3, clampf(abs_speed / 40.0, 0.0, 1.0)))
+	# shift gaps: the push drops for a moment on each upshift
+	if _shift_timer > 0.2 and drive > 0.0:
+		drive *= 0.35
 
 	# ---------------- wheels
 	var down := 0
@@ -517,14 +687,22 @@ func _physics_process(dt: float) -> void:
 	var main_s := main_surface
 	var best_load := -1.0
 	var quarter := mass * 0.25
+	var fz0 := mass * 9.81 * 0.25
+	var top := top_speed if drive >= 0.0 else reverse_top
+	var knee := top * 0.33
+	var curve := minf(1.0, knee / maxf(abs_speed, 0.5)) * (1.0 - pow(clampf(abs_speed / top, 0.0, 1.0), 6.0))
+	if drive < 0.0 and speed > 0.5:
+		curve = 0.0
+	var gone: Array = damage.wheel_off if damage != null else [false, false, false, false]
 	for i in 4:
 		var front := i < 2
 		var wr: float = radius[i]
 		var mount: Vector3 = xf * mounts[i]
-		var ray_len := rest_length + wr
-		ray.from = mount
-		ray.to = mount - up * ray_len
-		var hit := space.intersect_ray(ray)
+		var hit := {}
+		if not gone[i]:
+			ray.from = mount
+			ray.to = mount - up * (rest_length + wr)
+			hit = space.intersect_ray(ray)
 		if not hit.is_empty():
 			grounded[i] = true
 			down += 1
@@ -535,8 +713,14 @@ func _physics_process(dt: float) -> void:
 			_last_comp[i] = comp
 			_susp_len[i] = len
 			compression[i] = comp / rest_length
-			var spring_f := maxf(0.0, comp * spring_k + comp_vel * damper)
-			spring_f = minf(spring_f, mass * 9.81 * 2.2)
+			# spring, bump/rebound damping and a stiff bump stop near full compression
+			var spring_f := comp * spring_k + comp_vel * damper * (0.7 if comp_vel > 0.0 else 1.3)
+			var stop := comp - rest_length * 0.85
+			if stop > 0.0:
+				spring_f += stop * spring_k * 6.0
+				if comp_vel > 6.0 and damage != null:
+					damage.wheel_strain(i, comp_vel)
+			spring_f = clampf(spring_f, 0.0, mass * 9.81 * 3.0)
 			apply_force(up * spring_f, mount - xf.origin)
 			var n: Vector3 = hit.normal
 			contact[i] = hit.position
@@ -546,57 +730,72 @@ func _physics_process(dt: float) -> void:
 			if spring_f > best_load:
 				best_load = spring_f
 				main_s = s
-			var fwd := fwd_car.rotated(up, -steer_angle) if front else fwd_car
+			var toe: float = damage.toe[i] if damage != null else 0.0
+			var fwd := fwd_car.rotated(up, -(steer_angle if front else 0.0) + toe)
 			fwd = (fwd - n * fwd.dot(n)).normalized()
 			var side := fwd.cross(n)
 			var pv := _point_velocity(hit.position)
+			var hit_body = hit.collider
+			if hit_body is RigidBody3D:
+				pv -= (hit_body as RigidBody3D).linear_velocity
 			var vf := pv.dot(fwd)
 			var vs := pv.dot(side)
-			var grip: float = GRIP[s] * (grip_off if LOOSE[s] else grip_road)
-			var lat_stiff := 0.95 if front else 0.9
+			var loose: bool = LOOSE[s]
+			var mu: float = GRIP[s] * (grip_off if loose else grip_road)
+			# load sensitivity: a loaded tire grips a little less per kilo
+			mu *= clampf(1.08 - 0.08 * spring_f / fz0, 0.82, 1.06)
+			# a road car is set up to push wide at the limit rather than swap ends
+			var lat_k := 0.96 if front else 1.04
 			if not front and handbrake_in:
-				grip *= 0.5
-				lat_stiff *= 0.3
-			# sliding tires keep sliding a bit (fun, catchable drifts)
-			var slip_angle := absf(vs) / maxf(4.0, absf(vf))
-			if not front:
-				grip *= lerpf(1.0, 0.82, clampf((slip_angle - 0.15) * 3.0, 0.0, 1.0))
-			var lat_f := -vs * quarter / dt * lat_stiff
+				mu *= 0.6
+				lat_k = 0.55
+			# slip-angle curve: builds to a peak at ~9 degrees (tarmac), then falls away as it slides
+			var alpha := absf(atan2(vs, maxf(absf(vf), 3.0)))
+			var shape := sin(1.55 * atan(8.5 * alpha)) if not loose else sin(1.35 * atan(5.0 * alpha))
+			var lat_f := -signf(vs) * mu * spring_f * shape * lat_k
+			var lat_cap := absf(vs) * quarter / dt * 0.9
+			lat_f = clampf(lat_f, -lat_cap, lat_cap)
 			var long_f := 0.0
 			if absf(drive) > 0.0:
-				var share := 0.4 if front else 0.6
-				var top := top_speed if drive > 0.0 else reverse_top
-				var curve := clampf(1.0 - pow(clampf(absf(speed) / top, 0.0, 1.0), 2.2), 0.0, 1.0)
-				if drive < 0.0 and speed > 0.5:
-					curve = 0.0
-				long_f += drive * engine_force * (1.0 if drive > 0.0 else 0.6) * curve * share * 0.5
+				var share := front_share if front else 1.0 - front_share
+				long_f += drive * engine_force * (1.0 if drive > 0.0 else 0.7) * curve * share * 0.5
 			if brake > 0.0:
-				var stop := minf(brake_force * 0.25 * brake, absf(vf) * quarter / dt)
-				long_f -= signf(vf) * stop
+				var bstop := minf(brake_force * (0.3 if front else 0.2) * brake, absf(vf) * quarter / dt)
+				long_f -= signf(vf) * bstop
 			if not front and handbrake_in:
 				var stop2 := minf(brake_force * 0.3, absf(vf) * quarter / dt)
 				long_f -= signf(vf) * stop2
 			# rolling resistance + soft ground drag
-			long_f -= vf * quarter * (0.02 + DRAG[s] * 0.035 / (grip_off * grip_off if LOOSE[s] else 1.0))
+			long_f -= clampf(vf, -1.0, 1.0) * spring_f * 0.013 + vf * quarter * DRAG[s] * 0.035 / (grip_off * grip_off if loose else 1.0)
 			if absf(drive) < 0.01 and brake < 0.01:
-				long_f -= clampf(vf, -1.0, 1.0) * quarter * 0.9
+				# engine braking
+				long_f -= clampf(vf, -1.0, 1.0) * quarter * 0.7
 				# parked: hold position on slopes
 				if absf(vf) < 1.2 and abs_speed < 1.5:
 					long_f -= vf * quarter / dt * 0.5
-			var max_f := grip * spring_f * 1.1 + 200.0 * _mass_k
+			# friction circle: what is left of the grip is shared between pushing and turning
+			var max_f := mu * spring_f + 60.0 * _mass_k
 			var f := Vector2(long_f, lat_f)
 			var mag := f.length()
 			var ws := 0.0
 			if mag > max_f:
 				ws = clampf((mag - max_f) / (max_f + 1.0), 0.0, 1.0)
 				f *= max_f / mag
-			wheel_slip[i] = maxf(ws, clampf((slip_angle - 0.2) * 1.6, 0.0, 1.0) * clampf(absf(vs) / 4.0, 0.0, 1.0))
+			wheel_slip[i] = maxf(ws, clampf((alpha - 0.14) * 2.2, 0.0, 1.0) * clampf(absf(vs) / 4.0, 0.0, 1.0))
 			if not front and handbrake_in and abs_speed > 4.0:
 				wheel_slip[i] = maxf(wheel_slip[i], 0.7)
 			slip_sum += wheel_slip[i]
 			load_sum += spring_f
-			var at: Vector3 = hit.position + up * 0.32
-			apply_force(fwd * f.x + side * f.y, at - xf.origin)
+			var at: Vector3 = hit.position + up * 0.1
+			var tire_f := fwd * f.x + side * f.y
+			apply_force(tire_f, at - xf.origin)
+			# push back on whatever the wheel stands on (rocks and logs roll and shift)
+			if hit_body is RigidBody3D:
+				var rb := hit_body as RigidBody3D
+				if rb.freeze and rb.has_meta("loose"):
+					LooseProps.wake(rb)
+				elif not rb.freeze:
+					rb.apply_force(-(up * spring_f + tire_f), hit.position - rb.global_position)
 			var spin_rate := vf / wr
 			if absf(drive) > 0.6 and ws > 0.3:
 				spin_rate += signf(drive) * 30.0
@@ -615,55 +814,49 @@ func _physics_process(dt: float) -> void:
 	slip = clampf(slip_sum / maxf(1, down) * 1.4, 0.0, 1.0) if down > 0 else 0.0
 	load_factor = load_sum / (mass * 9.81)
 
-	# anti-roll bars
+	# anti-roll bars (stiffer at the front: a little understeer, like a road car)
 	for axle in 2:
 		var l := axle * 2
 		var r := l + 1
 		if not grounded[l] and not grounded[r]:
 			continue
 		var diff: float = (compression[l] if grounded[l] else 0.0) - (compression[r] if grounded[r] else 0.0)
-		var ar := diff * anti_roll
+		var ar := diff * anti_roll * (1.3 if axle == 0 else 0.7)
 		if grounded[l]:
 			apply_force(up * ar, xf.basis * mounts[l])
 		if grounded[r]:
 			apply_force(-up * ar, xf.basis * mounts[r])
 
-	# aero + downforce
-	apply_central_force(-vel * vel.length() * 0.55 * _mass_k)
+	# aero drag + a little downforce
+	apply_central_force(-vel * vel.length() * 0.42 * _mass_k)
 	if down > 0:
-		apply_central_force(-up * abs_speed * abs_speed * 2.6 * _mass_k)
+		apply_central_force(-up * abs_speed * abs_speed * 0.7 * _mass_k)
 
 	# air control and airtime (angular accelerations in the car's local axes)
 	var local_acc := Vector3.ZERO
 	if down == 0:
 		air_time += dt
-		apply_central_force(Vector3.DOWN * 2.4 * mass)
-		local_acc = Vector3(-(throttle_in - brake_in) * 2.2, -steer_in * 2.4, -steer_in * 1.2)
+		apply_central_force(Vector3.DOWN * 0.8 * mass)
+		local_acc = Vector3(-(throttle_in - brake_in) * 1.0, -steer_in * 1.0, -steer_in * 0.6)
 		_was_air = air_time > 0.35
 	else:
 		if _was_air:
 			landed.emit(air_time)
 		_was_air = false
 		air_time = 0.0
-		# a little yaw help so drifts feel controllable
+		# a touch of yaw help so handbrake turns stay catchable
 		if handbrake_in and abs_speed > 5.0:
-			local_acc = Vector3(0, -_steer_smooth * 1.6, 0)
+			local_acc = Vector3(0, -_steer_smooth * 0.6, 0)
 	if local_acc != Vector3.ZERO:
 		angular_velocity += xf.basis * local_acc * dt
-	if is_bike:
+	if is_bike and wreck_timer <= 0.0:
 		# a rider balances the bike: damp roll toward level (the lean you see is cosmetic)
 		var roll := asin(clampf(xf.basis.x.y, -1.0, 1.0))
 		var w_roll := angular_velocity.dot(fwd_car)
 		var k := 40.0 if down > 0 else 8.0
 		angular_velocity += fwd_car * (roll * k - w_roll * (8.0 if down > 0 else 2.0)) * dt
-	# self-righting when stuck on the roof/side
-	if up.y < 0.25 and abs_speed < 2.0 and angular_velocity.length() < 1.5:
-		var axis := up.cross(Vector3.UP)
-		if axis.length() > 0.001:
-			angular_velocity += axis.normalized() * 6.0 * dt
-		apply_central_force(Vector3.UP * 4.0 * mass)
-	if angular_velocity.length() > 7.0:
-		angular_velocity = angular_velocity.normalized() * 7.0
+	if angular_velocity.length() > 12.0:
+		angular_velocity = angular_velocity.normalized() * 12.0
 
 	# water: buoyancy + heavy drag
 	var pos := xf.origin
@@ -676,22 +869,23 @@ func _physics_process(dt: float) -> void:
 		apply_central_force(Vector3.UP * minf(depth, 1.5) * 7.5 * mass)
 		linear_velocity = linear_velocity.lerp(Vector3(0, linear_velocity.y, 0), dt * 1.4)
 
-	# gears for sound
+	# gears for sound (and the shift gaps above)
 	_shift_timer -= dt
+	var gk := top_speed / 45.0
 	if reversing:
 		gear = -1
 	else:
 		if gear < 1:
 			gear = 1
 		if _shift_timer <= 0.0:
-			if abs_speed > GEAR_TOP[gear] and gear < 5:
+			if abs_speed > GEAR_TOP[gear] * gk and gear < 5:
 				gear += 1
 				_shift_timer = 0.45
-			elif gear > 1 and abs_speed < GEAR_TOP[gear - 1] - 3.0:
+			elif gear > 1 and abs_speed < GEAR_TOP[gear - 1] * gk - 3.0:
 				gear -= 1
 				_shift_timer = 0.35
-	var lo: float = 0.0 if gear <= 1 else GEAR_TOP[gear - 1]
-	var hi: float = reverse_top if gear < 1 else GEAR_TOP[gear]
+	var lo: float = 0.0 if gear <= 1 else GEAR_TOP[gear - 1] * gk
+	var hi: float = reverse_top if gear < 1 else GEAR_TOP[gear] * gk
 	if gear == 5:
 		hi = top_speed
 	var g01 := clampf((abs_speed - lo) / maxf(1.0, hi - lo), 0.0, 1.0)
@@ -700,20 +894,47 @@ func _physics_process(dt: float) -> void:
 		target_rpm += absf(throttle_in) * 1800.0
 	if abs_speed < 1.0:
 		target_rpm = 900.0 + maxf(throttle_in, brake_in) * 2600.0
+	if power <= 0.0:
+		target_rpm = 0.0
 	rpm = lerpf(rpm, minf(target_rpm, 7000.0), dt * (6.0 if _shift_timer > 0.2 else 10.0))
 	var lv := xf.basis.inverse() * vel
 	drift_angle = rad_to_deg(atan2(lv.x, absf(lv.z))) if abs_speed > 4.0 else 0.0
 
-	# hits: a sudden velocity change while touching something
-	var dv := (linear_velocity - _last_vel).length()
-	if dv > 2.5 and get_contact_count() > 0:
-		impact.emit(dv)
+	# body sway: smoothed acceleration in the car's frame (gravity cancels out on the ground)
+	var acc := xf.basis.inverse() * ((linear_velocity - _last_vel) / dt)
+	_acc_f = _acc_f.lerp(acc.clamp(Vector3(-25, -25, -25), Vector3(25, 25, 25)), clampf(dt * 7.0, 0.0, 1.0))
+
+	# crashes: dents, scrapes and broken parts
+	var strongest := 0.0
+	if not _hits.is_empty() and damage != null:
+		var inv := xf.affine_inverse()
+		var local: Array = []
+		for h in _hits:
+			var s: float = h[2]
+			strongest = maxf(strongest, s)
+			local.append([inv * (h[0] as Vector3), xf.basis.inverse() * (h[1] as Vector3), s])
+		damage.step_hits(local)
+		if is_bike and strongest > 7.0:
+			wreck_timer = 2.5
+	_hits.clear()
+	scraping = move_toward(scraping, 0.0, dt * 4.0)
+	if not _scrapes.is_empty():
+		var inv2 := xf.affine_inverse()
+		for sc in _scrapes:
+			var v: float = sc[1]
+			scraping = maxf(scraping, clampf(v / 12.0, 0.0, 1.0))
+			scrape_point = sc[0]
+			if damage != null:
+				damage.scrape(inv2 * (sc[0] as Vector3), v * dt)
+	_scrapes.clear()
+	if strongest > 2.5:
+		impact.emit(strongest)
 	_last_vel = linear_velocity
 
 
 func _process(dt: float) -> void:
 	# wheel visuals
-	var steer_deg := _steer_smooth * max_steer * lerpf(1.0, 0.34, clampf(absf(speed) / 38.0, 0.0, 1.0))
+	var steer_deg := _steer_smooth * max_steer * lerpf(1.0, 0.3, clampf(absf(speed) / 40.0, 0.0, 1.0))
 	for w in vis_wheels:
 		var ms: Array = w.mounts
 		var sl := 0.0
@@ -726,7 +947,9 @@ func _process(dt: float) -> void:
 		var n := float(ms.size())
 		var pivot: Node3D = w.pivot
 		pivot.position.y = my / n - sl / n
-		pivot.rotation = Vector3(0, deg_to_rad(-steer_deg) if w.steer else 0.0, 0)
+		var toe: float = damage.toe[ms[0]] if damage != null else 0.0
+		var camber: float = damage.camber[ms[0]] if damage != null else 0.0
+		pivot.rotation = Vector3(0, (deg_to_rad(-steer_deg) if w.steer else 0.0) + toe, camber)
 		var spin: Node3D = w.spin
 		if w.flip:
 			spin.basis = Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, sp / n)
@@ -736,10 +959,20 @@ func _process(dt: float) -> void:
 		# lean into turns like a real rider: tan(lean) = lateral acceleration / g
 		var yaw_rate := angular_velocity.dot(global_basis.y)
 		var want := 0.0
-		if wheels_down > 0 and absf(speed) > 2.0:
+		if wheels_down > 0 and absf(speed) > 2.0 and wreck_timer <= 0.0:
 			want = clampf(atan(speed * yaw_rate / 9.81), -0.65, 0.65)
 		lean = lerpf(lean, want, clampf(dt * 6.0, 0.0, 1.0))
 		model.rotation = Vector3(0, 0, lean)
+	else:
+		# the sprung body rolls out of corners, squats and dives, and settles with a little wobble
+		var want := Vector2(-_acc_f.z * 0.0075, _acc_f.x * 0.0105) if wheels_down > 0 else Vector2.ZERO
+		want = want.clamp(Vector2(-0.07, -0.1), Vector2(0.07, 0.1))
+		var w0 := 10.0
+		var acc2 := (want - _sway) * w0 * w0 - _sway_v * (2.0 * 0.42 * w0)
+		_sway_v += acc2 * minf(dt, 0.05)
+		_sway += _sway_v * minf(dt, 0.05)
+		var b := Basis.from_euler(Vector3(_sway.x, 0, _sway.y))
+		body_node.transform = Transform3D(b, _sway_pivot - b * _sway_pivot)
 	# tunnels darken the car and switch the lights on
 	_tunnel_timer -= dt
 	if _tunnel_timer <= 0.0:
@@ -755,7 +988,9 @@ func _process(dt: float) -> void:
 	var night := Game.inst.sky.night if Game.inst != null and Game.inst.sky != null else 0.0
 	var auto := night > 0.45 or in_tunnel
 	lights_on = light_mode == 1 or (light_mode == 0 and auto)
-	head_light.visible = lights_on
+	var lamps_ok := damage.headlamps_ok() if damage != null else 2
+	head_light.visible = lights_on and lamps_ok > 0
+	head_light.light_energy = 3.0 if lamps_ok >= 2 else 1.7
 	var braking := (brake_in > 0.05 and speed > 0.5) or handbrake_in
 	var tail := 2.4 if braking else (0.9 if lights_on else 0.0) + (1.5 if reversing else 0.0)
 	if mat_head != null:
@@ -766,3 +1001,6 @@ func _process(dt: float) -> void:
 		m.set_shader_parameter("tail_glow", tail)
 		m.set_shader_parameter("exposure_mul", _exposure_cur)
 	beams.visible = lights_on and (night > 0.35 or in_tunnel)
+	if beams.visible and damage != null:
+		for b in beams.get_children():
+			b.visible = damage.lamp_ok_side(float(b.get_meta("side", 0.0)))

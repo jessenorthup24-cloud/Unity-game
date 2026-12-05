@@ -20,6 +20,7 @@ var gas: HudButton
 var brake: HudButton
 var drift: HudButton
 var reset_btn: HudButton
+var repair_btn: HudButton
 var speed_lbl: Label
 var unit_lbl: Label
 var gear_lbl: Label
@@ -347,8 +348,11 @@ func _build_controls() -> void:
 	track.add_child(rpm_bar)
 	rpm_bar.size = Vector2(0, 12)
 	# reset (shows when stuck)
-	reset_btn = button(r, false, Color(0.95, 0.5, 0.15, 0.85), 0.5, 0.5, 0, -60, 330, 110, "reset", "FLIP BACK", func() -> void: game.respawn_on_road())
+	reset_btn = button(r, false, Color(0.95, 0.5, 0.15, 0.85), 0.5, 0.5, 0, -60, 330, 110, "reset", "FLIP BACK", func() -> void: game.flip_upright())
 	reset_btn.visible = false
+	# repair (shows when the vehicle can't really drive any more)
+	repair_btn = button(r, false, Color(0.25, 0.62, 0.95, 0.85), 0.5, 0.5, 0, 70, 330, 110, "reset", "REPAIR", func() -> void: game.repair_vehicle())
+	repair_btn.visible = false
 
 
 func _build_toasts() -> void:
@@ -410,6 +414,10 @@ func _build_menu(root: Control) -> void:
 	_menu_row(left, y, "Back on the road", func() -> void:
 		close_overlays()
 		game.respawn_on_road())
+	y -= step
+	_menu_row(left, y, "Repair vehicle", func() -> void:
+		close_overlays()
+		game.repair_vehicle())
 	y -= step
 	_menu_row(left, y, "Island map & fast travel", func() -> void:
 		close_overlays()
@@ -793,6 +801,8 @@ func _process(dt: float) -> void:
 		car.steer_in = 0.0
 		car.handbrake_in = false
 	_update_hud(dt)
+	var d := car.damage
+	repair_btn.visible = d != null and (d.engine <= 0.0 or d.wheel_off.has(true)) and not (menu_open or map_open or garage_open)
 
 
 func _drive_input(dt: float) -> void:

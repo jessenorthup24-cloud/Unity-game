@@ -198,13 +198,31 @@ namespace Backroads
 
             if (!bridge && !tunnel)
             {
-                // skirts that tuck into the terrain
+                // skirts that tuck into the terrain. Gravel and dirt tracks get them in the colour of the
+                // ground beside them, so a track reads as worn into the ground rather than a raised slab.
+                bool track = r.kind != RoadKind.Highway;
                 Color32 sk = r.snowy ? SnowBank : MathUtil.Jitter(r.kind == RoadKind.Highway ? Shoulder : surf, 0.1f, 0.3f);
                 float ed = r.snowy && r.kind == RoadKind.Highway ? 0.28f : -0.04f;
+                Color32 SideCol(Vector3 m, Vector3 rr, float side)
+                {
+                    if (!track || r.snowy) return sk;
+                    Vector3 q = m + rr * (side * (hw + 1.2f));
+                    return World.TerrainColor(q.x, q.z, World.GroundHeight(q.x, q.z), World.GroundNormal(q.x, q.z).y, 0.5f);
+                }
+                Vector3 mid = (a + b) * 0.5f, rm = (ra + rb).normalized;
                 if (!noSkirtL[i] && !noSkirtL[i2])
-                    mb.QuadW(P(a, ra, -hw - 1.6f, -1.4f), P(b, rb, -hw - 1.6f, -1.4f), P(b, rb, -hw, ed), P(a, ra, -hw, ed), sk);
+                    mb.QuadW(P(a, ra, -hw - 1.6f, -1.4f), P(b, rb, -hw - 1.6f, -1.4f), P(b, rb, -hw, ed), P(a, ra, -hw, ed), SideCol(mid, rm, -1f));
                 if (!noSkirtR[i] && !noSkirtR[i2])
-                    mb.QuadW(P(a, ra, hw, ed), P(b, rb, hw, ed), P(b, rb, hw + 1.6f, -1.4f), P(a, ra, hw + 1.6f, -1.4f), sk);
+                    mb.QuadW(P(a, ra, hw, ed), P(b, rb, hw, ed), P(b, rb, hw + 1.6f, -1.4f), P(a, ra, hw + 1.6f, -1.4f), SideCol(mid, rm, 1f));
+                // a track that just stops: close its end with a skirt too
+                int last = r.p.Count - 1;
+                if (track && r.noSnapEnd && i2 == last && r.endTube == null)
+                {
+                    Vector3 f = new Vector3(r.dir[i2].x, 0, r.dir[i2].y).normalized;
+                    Vector3 e0 = P(b, rb, -hw, ed), e1 = P(b, rb, hw, ed);
+                    Vector3 o = f * 1.6f + new Vector3(0, -1.4f - ed, 0);
+                    mb.QuadW(e0, e0 + o - rb * 1.2f, e1 + o + rb * 1.2f, e1, SideCol(b + f * 1.4f, rb, 0f));
+                }
             }
             if (bridge) BridgeSegment(r, i, a, b, ra, rb, hw, piece);
             mb.glow = 0f; mb.exposure = 255;

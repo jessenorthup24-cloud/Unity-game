@@ -181,13 +181,15 @@ func add_lights(parent: Node, lights: Array) -> void:
 
 ## Pack items. MultiMesh data does not survive a headless save, so the node keeps the instance
 ## list as metadata and PackLib.spawn() builds the MultiMeshes when the world loads. Exact
-## colliders (collide == 2) are baked here as static bodies.
+## colliders (collide == 2) are baked here as static bodies; loose objects (collide == 3) become
+## rigid bodies at runtime (LooseProps).
 func add_pack(parent: Node, inst: Dictionary, nname: String) -> Node3D:
 	var root := Node3D.new()
 	add(parent, root, nname)
 	var items := {}
 	var small: Array[String] = []
 	var bodies: StaticBody3D = null
+	var rocks: StaticBody3D = null
 	for id in inst.keys():
 		if not pack_meshes.has(id):
 			continue
@@ -201,14 +203,21 @@ func add_pack(parent: Node, inst: Dictionary, nname: String) -> Node3D:
 			var b := i * 6
 			if int(a[b + 5]) != 2:
 				continue
-			if bodies == null:
-				bodies = body(root, "Bodies", "Concrete")
+			var holder: StaticBody3D
+			if kind == "rock":
+				if rocks == null:
+					rocks = body(root, "Rocks", "Rock")
+				holder = rocks
+			else:
+				if bodies == null:
+					bodies = body(root, "Bodies", "Concrete")
+				holder = bodies
 			if not pack_shapes.has(id):
 				pack_shapes[id] = m.create_trimesh_shape()
 			var cs := CollisionShape3D.new()
 			cs.shape = pack_shapes[id]
 			cs.transform = Transform3D(Basis(Vector3.UP, a[b + 3]).scaled(Vector3.ONE * a[b + 4]), Vector3(a[b], a[b + 1], a[b + 2]))
-			add(bodies, cs, "%s_%d" % [id, i])
+			add(holder, cs, "%s_%d" % [id, i])
 	root.set_meta("pack_items", items)
 	root.set_meta("pack_small", small)
 	return root

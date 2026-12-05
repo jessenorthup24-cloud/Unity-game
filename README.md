@@ -16,7 +16,12 @@ After that the game updates itself: every push to `main` builds a new release, a
   Frostpeak Tunnel, ski lodge and chairlift, frozen lake, observatory, radio tower, wind farm, ice cave, waterfall, ...)
 - A garage of 13 vehicles: the Backroads wagon, camper van, trail jeep, pickup, hot hatch, GT coupe, monster truck,
   flatbed, RV, hot dog truck, quad bike and two motorcycles with posed riders that lean into the bends
-- Raycast-suspension vehicles with per-surface grip: asphalt, gravel, dirt, sand, grass, snow, ice, rock
+- Weighty, realistic handling: soft suspension with body roll and brake dive, a slip-angle tire model with load
+  sensitivity and per-surface grip (asphalt, gravel, dirt, sand, grass, snow, ice, rock), FWD/RWD/AWD drivetrains
+- Crash damage: dents and scraped paint, lamps that break one at a time, bumpers and wheels that come off, an engine
+  that smokes, misfires and dies (REPAIR button or the menu), sparks when metal grinds on the road
+- Loose objects with real physics: rocks, logs, hay bales, barrels and fences can be shoved, rolled and smashed
+  (heavy rocks can stop or flip you); big boulders and stumps are solid
 - Handbrake drifts, jumps with air control, buoyancy in water, auto headlights in tunnels and at night
 - Sky with sun, moon, stars, sunsets, regional fog, glowing windows and street lamps at night
 - Birds, gulls, deer that run from you, tumbleweeds, snow, fireflies, blowing sand and falling leaves
@@ -32,6 +37,7 @@ After that the game updates itself: every push to `main` builds a new release, a
 | DRIFT (handbrake) | Space |
 | Drag empty screen space to look around | |
 | Camera, headlights, time skip, menu, horn, map buttons | C, L, T, Esc, H, M; R = back on the road |
+| FLIP BACK / REPAIR (appear when needed; repair is also in the menu) | |
 | Garage button (car icon, top right) | G |
 
 ## How it is built
@@ -59,7 +65,9 @@ does the same on every push and publishes the release the game's updater reads.
 Code map:
 - `scripts/main.gd`: loading, setup, discoveries, respawn and fast travel
 - `scripts/car.gd`: vehicle physics and models; `scripts/vehicle_catalog.gd`: the garage and handling stats
-- `scripts/camera_rig.gd`: cameras; `scripts/fx.gd`: dust, splashes, tire marks
+- `scripts/car_damage.gd`: dents, scrapes, broken lamps, parts coming off; `scripts/loose_props.gd`: loose objects
+- `tools/drive_test.gd`, `tools/damage_shot.gd`, `tools/loose_test.gd`: handling numbers, crash and loose-object checks
+- `scripts/camera_rig.gd`: cameras; `scripts/fx.gd`: dust, splashes, tire marks, sparks, engine smoke
 - `scripts/sky.gd`: day/night; `scripts/world_runtime.gd`: LOD, lamps, windmills, chairlift, smoke
 - `scripts/hud.gd`: touch controls, minimap, map, menu; `scripts/ambient.gd`: wildlife and weather
 - `scripts/game_audio.gd`: sound mixing; `scripts/updater.gd`: over-the-air updates; `scripts/world_data.gd`: world queries

@@ -29,6 +29,8 @@ const ROLL := {
 var car: Car
 var has_pack := false
 var layers: Array[AudioStreamPlayer] = []   # idle, low, mid, high
+var _was_misfire := false
+var _grind_timer := 0.0
 var decel: AudioStreamPlayer
 var single: AudioStreamPlayer               # one-loop engines (quad bike)
 var squeal: AudioStreamPlayer
@@ -250,7 +252,16 @@ func _process(dt: float) -> void:
 func _engine_pack(dt: float) -> void:
 	var rpm := car.rpm
 	var thr := maxf(car.throttle_in, car.brake_in * (1.0 if car.reversing else 0.0))
-	var load := 0.6 + thr * 0.4
+	var load := (0.6 + thr * 0.4) * (1.0 if car.engine_power() > 0.0 else 0.0)
+	# a sick engine coughs and bangs
+	if car.misfiring and not _was_misfire and randf() < 0.6:
+		play("backfire_0%d" % (randi() % 2 + 1), 0.55, randf_range(0.85, 1.1))
+	_was_misfire = car.misfiring
+	# metal grinding along the ground
+	_grind_timer -= dt
+	if car.scraping > 0.35 and _grind_timer <= 0.0:
+		_grind_timer = randf_range(0.12, 0.25)
+		play("body_hit_0%d" % (randi() % 3 + 1), 0.12 + car.scraping * 0.2, randf_range(1.3, 1.7))
 	var off := (1.0 - thr) * smoothstep(1700.0, 2600.0, rpm) if car.wheels_down > 0 else 0.0
 	if _profile.has("set"):
 		# crossfade the RPM layers (equal power between neighbours)
@@ -290,7 +301,7 @@ func _engine_synth(dt: float, spd: float, hard: bool) -> void:
 	var hi_mix := clampf(inverse_lerp(2600.0, 4800.0, rpm), 0.0, 1.0)
 	eng_low.pitch_scale = clampf(rpm / 1350.0, 0.5, 2.9)
 	eng_high.pitch_scale = clampf(rpm / 3100.0, 0.6, 2.6)
-	var load := 0.55 + thr * 0.45
+	var load := (0.55 + thr * 0.45) * (1.0 if car.engine_power() > 0.0 else 0.0)
 	_mix(eng_low, (1.0 - hi_mix * 0.7) * 0.55 * load, dt * 8.0)
 	_mix(eng_high, hi_mix * 0.42 * load, dt * 8.0)
 	var squeal_k := car.slip if car.wheels_down > 0 and hard else 0.0

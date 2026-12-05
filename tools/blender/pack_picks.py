@@ -100,3 +100,6 @@ ZONE_FILE = "Zone_ ({}).blend"
 # Items modeled standing on something (the log cabin's floor sits a metre up on a deck): lower them
 # by this much so their real base meets the ground; stray posts below go underground.
 SINK = {"log_cabin": 1.0}
+# Color multipliers (linear) for items whose palette reads wrong on the island: the pack's
+# "gray" boulders are near white and looked like lumps of snow on the grass.
+TINT = {"rock_gray_a": (0.2, 0.2, 0.215), "rock_gray_b": (0.2, 0.2, 0.215)}

@@ -65,10 +65,12 @@ namespace Backroads
         public Structure(string n) { name = n; }
 
         /// <summary>Places a pack item (pos = bottom center on the ground, yaw with local +z as the front).
-        /// collide: 0 none, 1 box, 2 exact mesh collider.</summary>
+        /// collide: 0 none, 1 box, 2 exact mesh collider, 3 loose physics object (movable props are
+        /// made loose automatically, see Pack.LooseIds).</summary>
         public PackInst Item(string id, Vector3 pos, float yawFrontZ, float scale = 1f, int collide = 1)
         {
             if (Pack.Items.TryGetValue(id, out var info) && info.kind == "building") pos = Settle(id, pos, yawFrontZ, scale);
+            collide = Pack.AutoCollide(id, collide);
             var it = Pack.Make(id, pos, yawFrontZ, scale, collide);
             pack.Add(it);
             if (collide == 1) boxes.Add(Pack.Box(it));
