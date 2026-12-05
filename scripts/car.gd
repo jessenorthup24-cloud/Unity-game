@@ -408,10 +408,15 @@ func _build_model(path: String) -> void:
 		# group by axle: front-most pair steers, the rest drive
 		var front: Array = [found[0], found[1]]
 		var rear: Array = [found[found.size() - 2], found[found.size() - 1]]
+		# six-wheelers: the rear "axle" sits between the two rear axles (a bogie)
+		var rear_z := 0.0
+		for k in range(2, found.size()):
+			rear_z += float(found[k].pos.z)
+		rear_z /= float(maxi(1, found.size() - 2))
 		for axle in [front, rear]:
 			axle.sort_custom(func(a, b) -> bool: return a.pos.x < b.pos.x)
 			var hx: float = (absf(axle[0].pos.x) + absf(axle[1].pos.x)) * 0.5
-			var z: float = (axle[0].pos.z + axle[1].pos.z) * 0.5
+			var z: float = (axle[0].pos.z + axle[1].pos.z) * 0.5 if axle == front else rear_z
 			for k in 2:
 				var wd: Dictionary = axle[k]
 				mounts.append(Vector3(-hx if k == 0 else hx, wd.pos.y + rest_length - sag, z))
@@ -421,7 +426,7 @@ func _build_model(path: String) -> void:
 			var best := 0
 			var bd := 1e9
 			for m in 4:
-				var d: float = Vector2(mounts[m].x - wd.pos.x, mounts[m].z - wd.pos.z).length()
+				var d: float = Vector2(mounts[m].x - wd.pos.x, (mounts[m].z if m < 2 else (wd.pos.z if i >= 2 else mounts[m].z)) - wd.pos.z).length()
 				if d < bd:
 					bd = d
 					best = m
@@ -718,7 +723,7 @@ func _physics_process(dt: float) -> void:
 			var stop := comp - rest_length * 0.85
 			if stop > 0.0:
 				spring_f += stop * spring_k * 6.0
-				if comp_vel > 6.0 and damage != null:
+				if comp_vel > 9.0 and damage != null:
 					damage.wheel_strain(i, comp_vel)
 			spring_f = clampf(spring_f, 0.0, mass * 9.81 * 3.0)
 			apply_force(up * spring_f, mount - xf.origin)

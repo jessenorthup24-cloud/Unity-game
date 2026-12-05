@@ -257,7 +257,7 @@ func scrape(p: Vector3, amount: float) -> void:
 ## Suspension slammed into its bump stop (a big landing).
 func wheel_strain(i: int, comp_vel: float) -> void:
 	if not car.is_bike:
-		_hurt_wheel(i, (comp_vel - 6.0) * 0.03)
+		_hurt_wheel(i, (comp_vel - 9.0) * 0.025)
 
 
 func _hurt_wheel(i: int, amount: float) -> void:

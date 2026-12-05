@@ -49,6 +49,10 @@ var map_open := false
 var garage_open := false
 var garage_root: Control
 var garage_cards := {}     # id -> HudButton
+var garage_page := 0
+var garage_pages: Array[Control] = []
+var garage_page_label: Label
+const GARAGE_PER_PAGE := 10
 var garage_btn: HudButton
 var _toast_time := 0.0
 var _disc_time := 0.0
@@ -548,14 +552,25 @@ func _build_garage(root: Control) -> void:
 	var cols := 5
 	var cw := 330.0
 	var ch := 250.0
+	# pages of ten, flipped with the arrows at the sides
+	garage_pages.clear()
+	for pg in ceili(list.size() / float(GARAGE_PER_PAGE)):
+		var page := Control.new()
+		page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		garage_root.add_child(page)
+		stretch(page)
+		garage_pages.append(page)
 	for i in list.size():
 		var spec: Dictionary = list[i]
-		var col := i % cols
-		var row := i / cols
-		var n_in_row := mini(cols, list.size() - row * cols)
+		var page: Control = garage_pages[i / GARAGE_PER_PAGE]
+		var k := i % GARAGE_PER_PAGE
+		var col := k % cols
+		var row := k / cols
+		var on_page := mini(GARAGE_PER_PAGE, list.size() - (i / GARAGE_PER_PAGE) * GARAGE_PER_PAGE)
+		var n_in_row := mini(cols, on_page - row * cols)
 		var x := (col - (n_in_row - 1) * 0.5) * (cw + 22.0)
 		var yy := -290.0 - row * (ch + 22.0)
-		var b := button(garage_root, false, Color(1, 1, 1, 0.09), 0.5, 1, x, yy, cw, ch, "", "", func() -> void: _pick_vehicle(spec), true)
+		var b := button(page, false, Color(1, 1, 1, 0.09), 0.5, 1, x, yy, cw, ch, "", "", func() -> void: _pick_vehicle(spec), true)
 		b.pad = 0.0
 		var tex := TextureRect.new()
 		var ip := "res://vehicles/icons/%s.png" % spec.id
@@ -571,8 +586,26 @@ func _build_garage(root: Control) -> void:
 		nm.position = Vector2(0, ch - 58)
 		nm.size = Vector2(cw, 40)
 		garage_cards[spec.id] = b
+	if garage_pages.size() > 1:
+		button(garage_root, true, Color(1, 1, 1, 0.15), 0.0, 0.5, 90, 30, 130, 130, "left", "", func() -> void: _garage_flip(-1), true)
+		button(garage_root, true, Color(1, 1, 1, 0.15), 1.0, 0.5, -90, 30, 130, 130, "right", "", func() -> void: _garage_flip(1), true)
+		garage_page_label = label(garage_root, "", 30, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.75), true)
+		place(garage_page_label, 0.5, 0, 0, 70, 600, 44)
 	button(garage_root, true, Color(1, 1, 1, 0.15), 1, 1, -90, -90, 110, 110, "close", "", close_overlays, true)
 	garage_root.visible = false
+	_garage_show(0)
+
+
+func _garage_show(pg: int) -> void:
+	garage_page = posmod(pg, maxi(1, garage_pages.size()))
+	for i in garage_pages.size():
+		garage_pages[i].visible = i == garage_page
+	if garage_page_label != null:
+		garage_page_label.text = "Page %d of %d" % [garage_page + 1, garage_pages.size()]
+
+
+func _garage_flip(d: int) -> void:
+	_garage_show(garage_page + d)
 
 
 func open_garage() -> void:
@@ -582,6 +615,11 @@ func open_garage() -> void:
 	garage_root.visible = true
 	get_tree().paused = true
 	_release_all()
+	# open on the page with the vehicle you are driving
+	var list := VehicleCatalog.available()
+	for i in list.size():
+		if list[i].id == car.spec.get("id", ""):
+			_garage_show(i / GARAGE_PER_PAGE)
 	for id in garage_cards:
 		var sel: bool = id == car.spec.get("id", "")
 		garage_cards[id].base_col = Color(1.0, 0.62, 0.2, 0.42) if sel else Color(1, 1, 1, 0.09)

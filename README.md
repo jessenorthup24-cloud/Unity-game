@@ -14,8 +14,10 @@ After that the game updates itself: every push to `main` builds a new release, a
 ## Features
 - 21 places to discover (village, diner, Sun Arch, Crystal Cave, Lucky Strike Mine, crash site, lighthouse, fire lookout,
   Frostpeak Tunnel, ski lodge and chairlift, frozen lake, observatory, radio tower, wind farm, ice cave, waterfall, ...)
-- A garage of 13 vehicles: the Backroads wagon, camper van, trail jeep, pickup, hot hatch, GT coupe, monster truck,
-  flatbed, RV, hot dog truck, quad bike and two motorcycles with posed riders that lean into the bends
+- A garage of 28 vehicles: supercars (track hypercar, V12 supercar, turbo berlinetta, flat-six turbo), tuners and
+  drifters, muscle and pony cars, classics (stainless gull-wing coupe, gentleman's GT, fifties pickup), off-roaders
+  (desert runner, six-wheel 4x4, boxy 4x4, big utility 4x4, trail jeep, monster truck), the Backroads wagon, vans,
+  trucks, an RV, a hot dog truck, a quad bike and two motorcycles with posed riders that lean into the bends
 - Weighty, realistic handling: soft suspension with body roll and brake dive, a slip-angle tire model with load
   sensitivity and per-surface grip (asphalt, gravel, dirt, sand, grass, snow, ice, rock), FWD/RWD/AWD drivetrains
 - Crash damage: dents and scraped paint, lamps that break one at a time, bumpers and wheels that come off, an engine
