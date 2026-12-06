@@ -247,11 +247,11 @@ func morph_to(s: Dictionary) -> void:
 	var up := xf.basis.y.normalized()
 	var old := model
 	model = null           # set_vehicle would free it; it plays its way out below instead
+	morphing = 0.6         # set first: vehicle_changed fires inside set_vehicle (no engine-start sound)
 	set_vehicle(s)
 	global_transform = Transform3D(xf.basis, xf.origin + Vector3.UP * 0.35)
 	linear_velocity = lv + Vector3.UP * (1.6 if wheels_down > 0 else 0.0)
 	angular_velocity = up * av.dot(up)   # keep the yaw, drop any roll or pitch wobble
-	morphing = 0.6
 	_grace = maxf(_grace, 2.5)
 	if old != null:
 		var spin := 0.9 if randf() < 0.5 else -0.9
