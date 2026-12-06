@@ -108,6 +108,15 @@ const LIST := [
 		"kind": "car", "mass": 5200.0, "accel": 4.8, "top": 32.0, "grip": 0.94, "offroad": 0.85,
 		"susp": 0.5, "soft": 0.75, "steer": 34.0, "sound": "diesel", "horn": "truck_air_horn_02", "roll": 7.0,
 		"hull_floor": 0.4, "hitch": [0.0, 0.96, 1.56]},
+	# tow trucks: back up to a broken-down car's nose and HITCH to lift and tow it (see Jobs)
+	{"id": "towtruck", "drive": "rwd", "name": "Wrecker", "blurb": "A heavy tow truck with a boom. Rescue stranded cars.",
+		"kind": "car", "mass": 4200.0, "accel": 5.6, "top": 38.0, "grip": 0.96, "offroad": 0.95,
+		"susp": 0.52, "soft": 0.9, "steer": 33.0, "sound": "diesel", "horn": "truck_air_horn_02",
+		"hull_floor": 0.4, "hitch": [0.0, 0.75, 3.75], "hitch_kind": "tow"},
+	{"id": "oldtow", "drive": "rwd", "name": "Classic Tow Truck", "blurb": "A fifties wrecker with chrome and a crane.",
+		"kind": "car", "mass": 2400.0, "accel": 6.0, "top": 40.0, "grip": 0.92, "offroad": 0.95,
+		"susp": 0.5, "soft": 0.95, "steer": 34.0, "sound": "v8", "horn": "vintage_horn",
+		"hull_floor": 0.35, "hitch": [0.0, 0.65, 3.2], "hitch_kind": "tow"},
 	# planes: GAS is the throttle, steering banks, and in the air DRIFT pulls up and BRAKE pushes
 	# down. stall = slowest flying speed (m/s); gear = landing gear contact rows from
 	# tools/blender/export_aircraft.py: [front z, front half track, rear z, rear half track]
@@ -135,7 +144,7 @@ const PRICES := {
 	"rv": 3000, "spygt": 3500, "pony": 4000, "muscle": 4000, "boxy": 4500, "utility": 4500,
 	"tuner": 5000, "sports": 6000, "runner": 6500, "monster": 7000, "sixwheel": 8000, "sportbike": 8000,
 	"flat6": 9000, "berlinetta": 11000, "v12": 13000, "hyper": 15000,
-	"tanker": 6000, "boxrig": 6500, "logger": 7000, "semi": 7500,
+	"tanker": 6000, "boxrig": 6500, "logger": 7000, "semi": 7500, "oldtow": 3500, "towtruck": 5000,
 	"bushplane": 10000, "biplane": 12000, "warbird": 16000, "stealth": 20000,
 }
 

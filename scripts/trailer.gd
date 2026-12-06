@@ -1,6 +1,6 @@
 class_name Trailer
 extends RigidBody3D
-## A semi-trailer: a rigid body on simple raycast wheels (springs, side grip, rolling drag; no
+## A semi-trailer (or a broken-down car on a tow truck's lift): a rigid body on simple raycast wheels (springs, side grip, rolling drag; no
 ## drive) that a tractor cab tows from its fifth wheel through a joint at the kingpin. Parked, it
 ## stands on its landing legs with the brakes on and goes to sleep (frozen) once it is still.
 ## Model: res://vehicles/<id>.glb, exported by tools/blender/export_rigs.py. Forward is -Z.
@@ -23,7 +23,8 @@ var ray := PhysicsRayQueryParameters3D.new()
 
 func setup(s: Dictionary) -> void:
 	spec = s
-	kingpin = Vector3(s.kingpin[0], s.kingpin[1], s.kingpin[2])
+	if s.has("kingpin"):
+		kingpin = Vector3(s.kingpin[0], s.kingpin[1], s.kingpin[2])
 	mass = s.mass
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4 | Car.LOOSE_LAYER
@@ -41,6 +42,9 @@ func setup(s: Dictionary) -> void:
 	var body := inst.find_child("Body", true, false) as MeshInstance3D
 	var aabb := body.mesh.get_aabb()
 	size = aabb.size
+	if not s.has("kingpin"):
+		# a car being towed: the lift grabs it under the front bumper
+		kingpin = Vector3(0, float(s.get("hitch_y", 0.7)), aabb.position.z + 0.15)
 	var model := body.duplicate() as MeshInstance3D
 	model.transform = Transform3D.IDENTITY
 	for c in model.get_children():
@@ -112,12 +116,19 @@ func _physics_process(dt: float) -> void:
 	var fwd := -xf.basis.z
 	var space := get_world_3d().direct_space_state
 	var parked := hitched_to == null
-	var per := mass / float(maxi(1, mounts.size() + (2 if parked else 0)))
+	var legs: bool = spec.get("legs", true)
+	var lifted: bool = spec.get("lift_front", false) and not parked
+	var per := mass / float(maxi(1, mounts.size() + (2 if parked and legs else 0)))
 	var k := per * 4.0 * SPRING_PER_KG   # sags 9.81 / (4 * SPRING_PER_KG) m under its share
 	var c := per * 5.0
 	var com := xf * center_of_mass
 	var pts: Array = mounts.duplicate()
-	if parked:
+	if lifted:
+		# front wheels up on the tow truck's lift: only the back wheels roll
+		for i in pts.size():
+			if (pts[i] as Vector3).z < 0.0:
+				pts[i] = Vector3(pts[i].x, -50.0, pts[i].z)
+	if parked and legs:
 		# landing legs down at the front
 		# (set so the deck stands level, just above a cab's fifth wheel)
 		pts.append(Vector3(-0.9, rest + 0.5 - 9.81 / 4.0 / SPRING_PER_KG + 0.08, kingpin.z + 0.6))
@@ -126,6 +137,8 @@ func _physics_process(dt: float) -> void:
 	for i in pts.size():
 		var leg := i >= mounts.size()
 		var r: float = 0.5 if leg else radius[i]
+		if (pts[i] as Vector3).y < -10.0:
+			continue
 		var mount: Vector3 = xf * (pts[i] as Vector3)
 		ray.from = mount
 		ray.to = mount - up * (rest + r)

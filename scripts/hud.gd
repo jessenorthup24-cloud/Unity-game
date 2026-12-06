@@ -74,6 +74,14 @@ var menu_tiles := {}       # key -> [tile button, value label, switch]
 var menu_open := false
 var map_open := false
 var garage_open := false
+var jobs_open := false
+var jobs_root: Control
+var job_rows: Array[HudButton] = []
+var job_cancel: HudButton
+var job_lbl: Label
+var job_panel: Panel
+var job_pin: Label
+var spray_btn: HudButton
 var garage_root: Control
 var garage_cards := {}     # id -> HudButton
 var garage_page := 0
@@ -529,6 +537,7 @@ func setup(g: Game) -> void:
 	_build_menu(root)
 	_build_map(root)
 	_build_garage(root)
+	_build_jobs(root)
 	car.impact.connect(func(i: float) -> void:
 		game.rig.shake(clampf(i / 10.0, 0.0, 1.0))
 		Settings.buzz(int(clampf(i * 6.0, 20.0, 70.0)), clampf(i / 10.0, 0.25, 1.0)))
@@ -593,6 +602,10 @@ func _build_controls() -> void:
 		car.light_mode = (car.light_mode + 1) % 3
 		show_toast("Headlights: " + ["Auto", "On", "Off"][car.light_mode], 1.4))
 	garage_btn = button(r, true, DARK, 1, 1, bx - gap * 4, by, bs, bs, "", "", open_garage)
+	var jb := button(r, true, DARK, 1, 1, bx - gap * 5, by, bs, bs, "", "JOBS", open_jobs)
+	jb.font = _font_caps
+	jb.font_size = 24
+	jb.accent = GOLD
 	garage_btn.icon = _car_icon()
 	art_button(r, 1, 1, bx - gap * 3, by, bs, bs, "camera", func() -> void:
 		game.rig.next_mode()
@@ -630,6 +643,21 @@ func _build_controls() -> void:
 		if game.trailers != null:
 			show_toast(game.trailers.toggle(), 2.0))
 	hitch_btn.visible = false
+	# planes: the crop-duster / salt sprayer (where the winch button sits in cars)
+	spray_btn = button(r, true, DARK, 0, 0, 250, 440, 110, 110, "", "SPRAY", func() -> void:
+		if game.jobs != null:
+			game.jobs.spraying = not game.jobs.spraying
+			show_toast("Sprayer on: fly low (under 45 m)" if game.jobs.spraying else "Sprayer off", 1.4))
+	spray_btn.font = _font_caps
+	spray_btn.font_size = 22
+	spray_btn.accent = Color(0.55, 0.95, 0.6)
+	spray_btn.visible = false
+	# the job you're on, under the toasts
+	job_panel = panel(r, GLASS, 26, Color(1.0, 0.8, 0.3, 0.45))
+	place(job_panel, 0.5, 1, 0, -150, 1000, 52)
+	job_lbl = label(job_panel, "", 25, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.92, 0.75), true, false)
+	stretch(job_lbl)
+	job_panel.visible = false
 	fill_btn = button(r, false, Color(0.2, 0.62, 0.35, 0.9), 0.5, 0.5, 0, 200, 380, 110, "", "FILL UP", func() -> void:
 		if game.fuel != null:
 			show_toast(game.fuel.fill(), 2.2))
@@ -712,6 +740,13 @@ func _build_controls() -> void:
 	place(arrow, 0.5, 0.5, 0, 0, 34, 34)
 	north_lbl = label(mini_root, "N", 28, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE, true)
 	north_lbl.size = Vector2(40, 40)
+	job_pin = label(mini_root, "!", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(0.1, 0.06, 0.0), true, false)
+	var jsb := StyleBoxFlat.new()
+	jsb.bg_color = Color(1.0, 0.6, 0.15)
+	jsb.set_corner_radius_all(15)
+	job_pin.add_theme_stylebox_override("normal", jsb)
+	job_pin.size = Vector2(30, 30)
+	job_pin.visible = false
 	button(r, true, DARK, 0, 1, 345, -300, 84, 84, "map", "", open_map)
 	area_lbl = label(r, "", 28, HORIZONTAL_ALIGNMENT_LEFT, Color(1, 1, 1, 0.92), true)
 	place(area_lbl, 0, 1, 255, -355, 480, 40)
@@ -1029,6 +1064,61 @@ func _build_map(root: Control) -> void:
 	place(side, 0, 1, 222, -198, 380, 240)
 	button(map_root, true, Color(1, 1, 1, 0.15), 1, 1, -90, -90, 110, 110, "close", "", close_overlays, true)
 	map_root.visible = false
+
+
+func _build_jobs(root: Control) -> void:
+	jobs_root = ColorRect.new()
+	(jobs_root as ColorRect).color = Color(0.03, 0.05, 0.08, 0.9)
+	jobs_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(jobs_root)
+	stretch(jobs_root)
+	var title := label(jobs_root, "JOBS", 56, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.72, 0.38), true, false)
+	title.label_settings.font = _font_title
+	place(title, 0.5, 1, 0, -70, 1000, 80)
+	var sub := label(jobs_root, "Pick a job. A tall light and a ! on the map show where to go.", 25, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.6), false, false)
+	place(sub, 0.5, 1, 0, -125, 1400, 40)
+	for i in 4:
+		var b := button(jobs_root, false, Color(1, 1, 1, 0.07), 0.5, 1, 0, -235 - i * 150, 1300, 132, "", "", func() -> void: _take_job(i), true)
+		b.flat = true
+		b.font_size = 30
+		job_rows.append(b)
+	job_cancel = button(jobs_root, false, Color(0.9, 0.3, 0.25, 0.85), 0.5, 0, -230, 80, 420, 84, "", "Cancel current job", func() -> void:
+		if game.jobs != null:
+			game.jobs.cancel()
+		close_overlays(), true)
+	job_cancel.font_size = 26
+	var close := button(jobs_root, false, Color(1.0, 0.58, 0.2, 0.95), 0.5, 0, 230, 80, 420, 84, "", "Back to driving", close_overlays, true)
+	close.font_size = 26
+	jobs_root.visible = false
+
+
+func open_jobs() -> void:
+	close_swap()
+	if menu_open or map_open or garage_open:
+		close_overlays()
+	jobs_open = true
+	jobs_root.visible = true
+	get_tree().paused = true
+	_release_all()
+	var js = game.jobs
+	var offers: Array = js.offers if js != null else []
+	for i in job_rows.size():
+		var b := job_rows[i]
+		b.visible = i < offers.size()
+		if i < offers.size():
+			var o: Dictionary = offers[i]
+			b.text = "%s   ·   %d coins" % [o.title, o.pay]
+			var need: String = js.need_text(o)
+			b.sub = String(o.desc) + ("   (needs " + need + ")" if need != "" else "")
+	job_cancel.visible = js != null and not js.active.is_empty()
+
+
+func _take_job(i: int) -> void:
+	if game.jobs == null:
+		return
+	var msg: String = game.jobs.accept(i)
+	close_overlays()
+	show_toast(msg, 3.5)
 
 
 func _build_garage(root: Control) -> void:
@@ -1352,9 +1442,11 @@ func close_overlays() -> void:
 	menu_open = false
 	map_open = false
 	garage_open = false
+	jobs_open = false
 	menu_root.visible = false
 	map_root.visible = false
 	garage_root.visible = false
+	jobs_root.visible = false
 	get_tree().paused = false
 	_release_all()
 
@@ -1384,7 +1476,7 @@ func set_reset_hint(on: bool) -> void:
 
 # ------------------------------------------------------------------------------ input
 func _hit(p: Vector2) -> HudButton:
-	var overlay := menu_open or map_open or garage_open
+	var overlay := menu_open or map_open or garage_open or jobs_open
 	for i in range(controls.size() - 1, -1, -1):
 		var c := controls[i]
 		if c.overlay != overlay:
@@ -1444,7 +1536,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:
-				if menu_open or map_open or garage_open:
+				if menu_open or map_open or garage_open or jobs_open:
 					close_overlays()
 				else:
 					open_menu()
@@ -1473,7 +1565,7 @@ func _input(event: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if menu_open or map_open or garage_open:
+		if menu_open or map_open or garage_open or jobs_open:
 			close_overlays()
 		else:
 			open_menu()
@@ -1499,12 +1591,12 @@ func _process(dt: float) -> void:
 	_update_hud(dt)
 	# horizon tilt: the camera rolls with the phone so the road stays level with the real world
 	var roll := 0.0
-	if Settings.get_v("tilt") and not (menu_open or map_open or garage_open):
+	if Settings.get_v("tilt") and not (menu_open or map_open or garage_open or jobs_open):
 		roll = asin(_steer_tilt) * float(HORIZON[clampi(int(Settings.get_v("horizon")), 0, HORIZON.size() - 1)])
 	if game.rig != null:
 		game.rig.horizon_roll = lerpf(game.rig.horizon_roll, roll, clampf(dt * 8.0, 0.0, 1.0))
 	var d := car.damage
-	repair_btn.visible = d != null and (d.engine <= 0.0 or d.wheel_off.has(true)) and not (menu_open or map_open or garage_open)
+	repair_btn.visible = d != null and (d.engine <= 0.0 or d.wheel_off.has(true)) and not (menu_open or map_open or garage_open or jobs_open)
 
 
 func _drive_input(dt: float) -> void:
@@ -1580,6 +1672,14 @@ func _update_extras() -> void:
 	var w = game.winch
 	winch_btn.visible = w != null and w.available()
 	winch_btn.on = w != null and w.attached
+	var js = game.jobs
+	spray_btn.visible = car.is_plane
+	spray_btn.on = js != null and js.spraying
+	spray_btn.accent = Color(0.55, 0.95, 0.6) if not spray_btn.on else Color(1.0, 1.0, 1.0)
+	var line: String = js.status() if js != null else ""
+	job_panel.visible = line != "" and not (menu_open or map_open or garage_open or jobs_open)
+	if line != "":
+		job_lbl.text = line
 	var tr = game.trailers
 	hitch_btn.visible = tr != null and tr.button_visible()
 	hitch_btn.on = tr != null and tr.hitched != null
@@ -1593,7 +1693,7 @@ func _update_extras() -> void:
 	if fuel_icon.texture != ft:
 		fuel_icon.texture = ft
 	var fu = game.fuel
-	var show_fill: bool = fu != null and fu.at_station >= 0 and f < 0.99 and not (menu_open or map_open or garage_open)
+	var show_fill: bool = fu != null and fu.at_station >= 0 and f < 0.99 and not (menu_open or map_open or garage_open or jobs_open)
 	fill_btn.visible = show_fill
 	if show_fill:
 		fill_btn.text = "FILL UP  %d" % fu.fill_cost()
@@ -1660,6 +1760,13 @@ func _update_hud(dt: float) -> void:
 		pi += 1
 	for i in range(pi, mini_pins.size()):
 		mini_pins[i].visible = false
+	var jt = game.jobs.target() if game.jobs != null else null
+	job_pin.visible = jt != null
+	if jt != null:
+		var jd := Vector2((jt as Vector3).x - p.x, (jt as Vector3).z - p.z).rotated(-th) * scale
+		if jd.length() > rr:
+			jd = jd.normalized() * rr
+		job_pin.position = ctr + jd - job_pin.size * 0.5
 	if map_open:
 		big_arrow.position = WorldData.to_uv(p) * big_map.size - Vector2(20, 20)
 		big_arrow.rotation = th

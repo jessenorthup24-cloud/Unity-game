@@ -235,5 +235,20 @@ func go() -> void:
 	g.hud.wheel_ctl.steer = -0.4
 	g.hud.wheel_ctl.pitch = 0.5
 	await save("yoke")
+	g.hud.fingers.erase(99)
+	# --- jobs board, and a crop-dusting job under way
+	g.hud.open_jobs()
+	await wait(0.3)
+	await save("jobs_board")
+	g.hud.close_overlays()
+	for k in g.jobs.offers.size():
+		if g.jobs.offers[k].type == "dust":
+			g.jobs.accept(k)
+	var c: Vector3 = g.jobs.active.get("center", car.global_position)
+	car.teleport(c + Vector3(-60, WorldData.ground_height(c.x - 60, c.z) - c.y + 30.0, 0), Basis.looking_at(Vector3.RIGHT, Vector3.UP))
+	car.linear_velocity = Vector3.RIGHT * 35.0
+	g.jobs.spraying = true
+	await phys(1.5)
+	await save("dusting")
 	Settings.set_v("wheel", false)
 	quit()

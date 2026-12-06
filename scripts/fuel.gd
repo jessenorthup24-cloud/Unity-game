@@ -33,10 +33,8 @@ func setup(g: Game) -> int:
 	car = g.car
 	Car.load_fuel()
 	if g.world != null:
-		for n in g.world.find_children("gas_station", "MultiMeshInstance3D", true, false):
-			var mmi := n as MultiMeshInstance3D
-			for i in mmi.multimesh.instance_count:
-				stations.append(mmi.global_transform * mmi.multimesh.get_instance_transform(i).origin)
+		for p in PackLib.positions(g.world, "gas_station"):
+			stations.append(p)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED
 	_build_stops()

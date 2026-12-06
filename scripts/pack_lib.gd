@@ -70,3 +70,20 @@ static func spawn_all(root: Node) -> int:
 			n.add_child(mmi)
 			count += cnt
 	return count
+
+
+## World positions of every placed copy of a pack item (from the baked instance lists, so it
+## works before or without a renderer).
+static func positions(root: Node, id: String) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for n in root.find_children("Pack", "Node3D", true, false):
+		if not n.has_meta("pack_items"):
+			continue
+		var items: Dictionary = n.get_meta("pack_items")
+		if not items.has(id):
+			continue
+		var a: PackedFloat32Array = items[id]
+		var xf := (n as Node3D).global_transform
+		for i in range(0, a.size(), 6):
+			out.append(xf * Vector3(a[i], a[i + 1], a[i + 2]))
+	return out

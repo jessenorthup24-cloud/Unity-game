@@ -93,6 +93,25 @@ func can_hitch() -> bool:
 	return car.spec.has("hitch")
 
 
+## A cab's fifth wheel takes semi-trailers; a tow truck's lift takes cars.
+func _fits(t: Trailer) -> bool:
+	return String(t.spec.get("kind", "semi")) == String(car.spec.get("hitch_kind", "semi"))
+
+
+## Adds a towable thing placed by someone else (a broken-down car for a tow job).
+func add(t: Trailer) -> void:
+	if t.get_parent() == null:
+		add_child(t)
+	trailers.append(t)
+
+
+func remove(t: Trailer) -> void:
+	if hitched == t:
+		unhitch()
+	trailers.erase(t)
+	t.queue_free()
+
+
 func hitch_point() -> Vector3:
 	var h: Array = car.spec.hitch
 	return car.global_transform * Vector3(h[0], h[1], h[2])
@@ -106,7 +125,7 @@ func nearest() -> Array:
 	var best: Trailer = null
 	var bd := INF
 	for t in trailers:
-		if t == hitched:
+		if t == hitched or not _fits(t):
 			continue
 		var d := Vector2((t.global_transform * t.kingpin).x - hp.x, (t.global_transform * t.kingpin).z - hp.z).length()
 		if d < bd:
@@ -127,19 +146,19 @@ func toggle() -> String:
 		unhitch()
 		return nm + " unhitched"
 	if not can_hitch():
-		return "Only tractor cabs can tow trailers"
+		return "Only tractor cabs and tow trucks can hitch up"
 	var nr := nearest()
 	var t: Trailer = nr[0]
 	if t == null:
-		return "No trailer nearby"
+		return "Nothing to hitch nearby"
 	if car.speed_kmh() > 8.0:
 		return "Slow down to hitch up"
 	if float(nr[1]) > REACH:
-		return "Back up under the trailer: %.1f m to go" % float(nr[1])
+		return ("Back up to its front bumper: %.1f m to go" if String(t.spec.get("kind", "semi")) == "tow" else "Back up under the trailer: %.1f m to go") % float(nr[1])
 	var fa := -car.global_basis.z
 	var fb := -t.global_basis.z
 	if Vector2(fa.x, fa.z).normalized().dot(Vector2(fb.x, fb.z).normalized()) < 0.8:
-		return "Line up straighter with the trailer"
+		return "Line up straighter with it"
 	_couple(t)
 	return t.spec.name + " hitched"
 

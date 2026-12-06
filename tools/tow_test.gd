@@ -43,6 +43,9 @@ func go() -> void:
 	for t in Trailers.LIST:
 		if t.id == trl_id:
 			spec = t
+	if spec.is_empty():
+		# a car for a tow truck, like the tow jobs make
+		spec = {"id": trl_id, "name": trl_id, "kind": "tow", "mass": 1300.0, "legs": false, "lift_front": true, "hitch_y": 0.7}
 	var t := Trailer.new()
 	t.setup(spec)
 	root3.add_child(t)

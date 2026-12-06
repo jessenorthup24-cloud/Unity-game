@@ -27,6 +27,7 @@ var weather: Weather
 var fuel: Fuel
 var winch: Winch
 var trailers: Trailers
+var jobs: Jobs
 var ready_to_play := false
 var found := {}
 
@@ -321,6 +322,10 @@ func _setup() -> void:
 	trailers.name = "Trailers"
 	add_child(trailers)
 	print("trailers: %d" % trailers.setup(self))
+	jobs = Jobs.new()
+	jobs.name = "Jobs"
+	add_child(jobs)
+	print("jobs: %d forests" % jobs.setup(self))
 	hud.set_coins(Wallet.coins(), false)
 	apply_quality()
 	CrashTrace.mark("first frames")

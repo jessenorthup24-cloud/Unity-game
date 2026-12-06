@@ -27,10 +27,12 @@ Shipped on Dec 6 (builds 17 to 29):
 
 ## Next steps
 
-1. **Polish for the new controls** (see "Driving extras" below): a winch sound and drum
+1. **Jobs polish**: more than one offer per kind, a job timer or damage bonus, a salt truck for
+   the icy roads, map pins on the big map, job sounds.
+2. **Polish for the new controls** (see "Driving extras" below): a winch sound and drum
    animation, map pins for gas stations, trailers that remember where you left them between
    sessions, and maybe small trailers for pickups and 4x4s (Truck_032 in the pack is one).
-2. **Check on the phone.** These haven't been tested on the S24 yet:
+3. **Check on the phone.** These haven't been tested on the S24 yet:
    - The new controls: button layout and reach on the S24, steering wheel and yoke feel, backing
      a cab under a trailer, winch pulls, fuel use (a tank should last about 10 minutes).
    - Planes and big rigs (build after 29): take-off from a road, flight feel, landings, the
@@ -39,9 +41,27 @@ Shipped on Dec 6 (builds 17 to 29):
    - Speed of the 4096 shadow atlas, rain particles and the thicker fog.
    - How tilt steering and horizon tilt feel.
    - Ramp jumps: landing zones, and whether any tree sits in a landing path.
-3. **Possible polish**
+4. **Possible polish**
    - The SWAP strip shows 6 vehicles at most. The garage has the rest.
    - Ramps could get a small arrow sign on the road ahead of them.
+
+## Jobs (shipped Dec 6)
+
+- `Jobs` (scripts/jobs.gd), from the JOBS button (top right) or its board overlay: one offer of
+  each kind, one job at a time, a 140 m light pillar and a "!" minimap pin show where to go, the
+  status line sits under the toasts. Paid in coins on completion.
+  - HAUL (tractor cab): hitch the named parked trailer, deliver within 25 m of a place's road.
+  - DUST (plane): patch of the densest forest (from the pack's tree instances), radius 110 m;
+    SPRAY on and under 45 m over the ground; done at 80% of the 22 m cells.
+  - SALT (plane): 6-10 markers along road above the snow line (Frostpeak Road today); fly over
+    each low with SPRAY on.
+  - TOW (Wrecker or Classic Tow Truck, Emergency_008/013, `"hitch_kind": "tow"`): a broken-down
+    car (a `Trailer` with `"kind": "tow"`, front lifted when hitched) with hazard lights; back up
+    to its nose, HITCH, tow it to Juniper Junction.
+- SPRAY button replaces the winch button in planes (`Jobs.spraying`, CPU particles).
+- Pack item positions come from `PackLib.positions` (the baked lists): MultiMesh transforms read
+  back as zero in headless runs.
+- `tools/jobs_test.gd` runs one of each job in the real world (headless) and checks the pay.
 
 ## Driving extras (shipped Dec 6, Jesse's button art in `ui/icons`)
 
