@@ -24,6 +24,7 @@ var repair_btn: HudButton
 var speed_lbl: Label
 var unit_lbl: Label
 var gear_lbl: Label
+var tc_lbl: Label          # dash lamp: flashes "TC" while traction control works, "TC OFF" when off
 var clock_lbl: Label
 var found_lbl: Label
 var area_lbl: Label
@@ -341,6 +342,9 @@ func _build_controls() -> void:
 	place(unit_lbl, 0.5, 0.5, 110, 0, 80, 30)
 	gear_lbl = label(sp, "1", 30, HORIZONTAL_ALIGNMENT_LEFT, Color(1.0, 0.8, 0.4), true)
 	place(gear_lbl, 0.5, 0.5, 110, 36, 80, 36)
+	tc_lbl = label(sp, "TC", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.72, 0.2), true)
+	place(tc_lbl, 0.5, 0.5, -112, 36, 64, 50)
+	tc_lbl.visible = false
 	var track := ColorRect.new()
 	track.color = Color(1, 1, 1, 0.12)
 	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -437,12 +441,13 @@ func _build_menu(root: Control) -> void:
 	y -= step
 	_menu_row(left, y, "Skip to morning", func() -> void: game.sky.set_time(7.2))
 	y = -140.0
-	for key in ["tilt", "metric", "hq", "dayspeed", "sound", "haptics", "safe"]:
+	for key in ["tc", "tilt", "metric", "hq", "dayspeed", "sound", "haptics", "safe"]:
 		var k: String = key
 		_menu_row(right, y, k, func() -> void: _toggle(k))
 		y -= step
-	var hint := label(p, "Explore every corner of the island to discover all its places. Tip: hold DRIFT and steer to slide.", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.6))
-	place(hint, 0.5, 0, 0, 90, 1300, 60)
+	var hint := label(p, "Find every place on the island. Hold DRIFT to slide; turn traction control off for powerslides.", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.6))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	place(hint, 0.5, 0, 0, 90, 1300, 70)
 	var ver := label(p, "", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.4))
 	ver.name = "Version"
 	place(ver, 0.5, 0, 0, 40, 600, 40)
@@ -458,6 +463,8 @@ func _toggle(key: String) -> void:
 			Settings.set_v(key, not Settings.get_v(key))
 	if key == "hq" or key == "safe":
 		game.apply_quality()
+	if key == "tc":
+		car.traction_control = Settings.get_v("tc")
 	if key == "haptics" and Settings.get_v("haptics"):
 		Settings.buzz(50, 0.8)
 	_refresh_menu()
@@ -465,6 +472,7 @@ func _toggle(key: String) -> void:
 
 func _refresh_menu() -> void:
 	var t := {
+		"tc": "Traction control: " + ("On" if Settings.get_v("tc") else "Off"),
 		"tilt": "Steering: " + ("Tilt phone" if Settings.get_v("tilt") else "Buttons"),
 		"metric": "Units: " + ("km/h" if Settings.get_v("metric") else "mph"),
 		"hq": "Graphics: " + ("High" if Settings.get_v("hq") else "Battery saver"),
@@ -874,6 +882,14 @@ func _update_hud(dt: float) -> void:
 	unit_lbl.text = "KM/H" if metric else "MPH"
 	gear_lbl.text = "R" if car.reversing else ("N" if absf(car.speed) < 0.5 and car.throttle_in < 0.05 else str(car.gear))
 	rpm_bar.size = Vector2(240.0 * clampf((car.rpm - 800.0) / 6200.0, 0.0, 1.0), 12)
+	if not car.traction_control:
+		tc_lbl.text = "TC\nOFF"
+		tc_lbl.label_settings.font_size = 17
+		tc_lbl.visible = true
+	else:
+		tc_lbl.text = "TC"
+		tc_lbl.label_settings.font_size = 22
+		tc_lbl.visible = car.tc_active > 0.0 and fmod(Time.get_ticks_msec() / 1000.0, 0.24) < 0.14
 	clock_lbl.text = game.sky.clock_text()
 	found_lbl.text = "Places found  %d / %d" % [game.found_count(), WorldData.places.size()]
 	_area_timer -= dt

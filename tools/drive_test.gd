@@ -67,6 +67,83 @@ func test_accel() -> String:
 	return "0-60 %.1fs  0-100 %.1fs  top(40s) %.0f km/h" % [t60, t100, car.speed_kmh()]
 
 
+## Floor it mid-corner: how far the tail steps out and whether the car spins.
+func test_power(v: float, steer: float) -> String:
+	await place(v)
+	car.steer_in = steer
+	car.throttle_in = 1.0
+	var yaw0 := car.global_basis.get_euler().y
+	var max_beta := 0.0
+	var turned := 0.0
+	var last := yaw0
+	var tc_t := 0.0
+	var t := 0.0
+	while t < 4.0:
+		await phys(1)
+		t += 1.0 / 60.0
+		var vel := car.linear_velocity
+		if vel.length() > 2.0:
+			max_beta = maxf(max_beta, absf(rad_to_deg(atan2(vel.dot(car.global_basis.x), absf(car.speed)))))
+		var y := car.global_basis.get_euler().y
+		turned += absf(angle_difference(last, y))
+		last = y
+		if car.tc_active > 0.0:
+			tc_t += 1.0 / 60.0
+	car.throttle_in = 0.0
+	car.steer_in = 0.0
+	return "power-on %.0f km/h steer %.1f: max slide %.0f deg, turned %.0f deg in 4 s%s, end %.0f km/h, TC busy %.1f s" % [v * 3.6, steer, max_beta, rad_to_deg(turned), " SPUN" if max_beta > 70.0 else "", car.speed_kmh(), tc_t]
+
+
+## Floor it mid-corner like a driver who catches the slide: counter-steer as the tail comes
+## round, lift if it gets past 45 degrees.
+func test_catch(v: float, steer: float) -> String:
+	await place(v)
+	car.steer_in = steer
+	car.throttle_in = 1.0
+	var max_beta := 0.0
+	var sum_beta := 0.0
+	var n := 0
+	var t := 0.0
+	while t < 5.0:
+		await phys(1)
+		t += 1.0 / 60.0
+		var vel := car.linear_velocity
+		var beta := rad_to_deg(atan2(vel.dot(car.global_basis.x), maxf(absf(car.speed), 0.1))) if vel.length() > 2.0 else 0.0
+		max_beta = maxf(max_beta, absf(beta))
+		if t > 1.0:
+			sum_beta += absf(beta)
+			n += 1
+		car.steer_in = clampf(beta / 14.0, -1.0, 1.0) if absf(beta) > 6.0 else steer
+		car.throttle_in = 0.0 if absf(beta) > 45.0 else 1.0
+	car.throttle_in = 0.0
+	car.steer_in = 0.0
+	return "catch %.0f km/h steer %.1f: max slide %.0f deg, avg slide %.0f deg%s, end %.0f km/h" % [v * 3.6, steer, max_beta, sum_beta / maxf(1, n), " SPUN" if max_beta > 80.0 else "", car.speed_kmh()]
+
+
+## Standing start, wheel straight: wheelspin and wiggle.
+func test_launch() -> String:
+	await place(0.0)
+	car.throttle_in = 1.0
+	var max_beta := 0.0
+	var max_rate := 0.0
+	var slip := 0.0
+	var t := 0.0
+	var t60 := -1.0
+	while t < 6.0:
+		await phys(1)
+		t += 1.0 / 60.0
+		var vel := car.linear_velocity
+		if vel.length() > 2.0:
+			max_beta = maxf(max_beta, absf(rad_to_deg(atan2(vel.dot(car.global_basis.x), absf(car.speed)))))
+		max_rate = maxf(max_rate, absf(car.angular_velocity.y))
+		if t < 2.0:
+			slip = maxf(slip, car.slip)
+		if t60 < 0.0 and car.speed_kmh() >= 60.0:
+			t60 = t
+	car.throttle_in = 0.0
+	return "launch: 0-60 %.1fs, wheelspin %.2f, max slide %.1f deg, max yaw rate %.2f" % [t60, slip, max_beta, max_rate]
+
+
 ## Full throttle with the wheel let go: a sound car holds its line.
 func test_straight() -> String:
 	await place(0.0)
@@ -242,6 +319,8 @@ func go() -> void:
 	var tests := ["accel", "brake", "corner", "step", "crash", "side", "rock"]
 	if args.size() > 1:
 		tests = Array(args[1].split(","))
+	if args.size() > 2 and args[2] == "tcoff":
+		car.traction_control = false
 	for id in ids:
 		car.set_vehicle(VehicleCatalog.get_spec(id))
 		await phys(5)
@@ -250,6 +329,13 @@ func go() -> void:
 			match t:
 				"accel": print("  ", await test_accel())
 				"straight": print("  ", await test_straight())
+				"launch": print("  ", await test_launch())
+				"catch":
+					print("  ", await test_catch(11.0, 0.8))
+					print("  ", await test_catch(20.0, 0.5))
+				"power":
+					print("  ", await test_power(11.0, 0.8))
+					print("  ", await test_power(20.0, 0.5))
 				"brake": print("  ", await test_brake())
 				"corner":
 					print("  ", await test_corner(11.0, 1.0))

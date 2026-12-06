@@ -54,6 +54,11 @@ var throttle_in := 0.0
 var brake_in := 0.0
 var steer_in := 0.0
 var handbrake_in := false
+## Traction + stability control (a setting). Off: the engine's full power goes to the tires, so
+## strong cars spin them up, light the tail and need catching.
+var traction_control := true
+var tc_active := 0.0       # >0 while the system is cutting power or catching a slide (HUD lamp)
+var _drift_hold := 0.0     # stability control waits a moment after the DRIFT button
 var light_mode := 0   # 0 auto, 1 on, 2 off
 
 # state
@@ -139,6 +144,7 @@ func _ready() -> void:
 	contact_monitor = true
 	max_contacts_reported = 8
 	can_sleep = false
+	traction_control = Settings.get_v("tc")
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.55
 	pm.bounce = 0.04
@@ -675,6 +681,42 @@ func _point_velocity(p: Vector3) -> Vector3:
 
 
 ## Engine output after damage: full power until the engine is hurt, then weaker, misfiring and dead.
+## Stability control: when the car rotates more than the steering asks for (the tail stepping
+## out) it brakes the slide back into line and backs the throttle off. Returns how much of the
+## throttle to take away (0..1).
+func _stability(dt: float, steer_angle: float, abs_speed: float) -> float:
+	if _drift_hold > 0.0 or wheels_down < 3 or abs_speed < 4.0 or speed < 0.0 or is_bike or wreck_timer > 0.0:
+		return 0.0
+	var up := global_basis.y
+	var right := global_basis.x
+	var wb := maxf(1.5, absf(mounts[0].z - mounts[2].z))
+	var loose: bool = LOOSE[main_surface]
+	var mu_est: float = GRIP[main_surface] * (grip_off if loose else grip_road)
+	# the yaw rate the front wheels ask for, no more than the tires can hold at this speed
+	var r_lim := 0.95 * 9.81 * mu_est / abs_speed
+	var r_want := clampf(-speed * tan(steer_angle) / wb, -r_lim, r_lim)
+	var r := angular_velocity.dot(up)
+	var over := 0.0
+	if absf(r) > 0.05 and (signf(r) != signf(r_want) or absf(r_want) < 0.02):
+		over = absf(r) - 0.06                     # rotating against (or without) the steering
+	elif absf(r) > absf(r_want):
+		over = absf(r) - absf(r_want) - 0.06      # rotating faster than the steering asks
+	# and the slide itself: how far the car points away from where it is going
+	var beta := atan2(linear_velocity.dot(right), maxf(absf(speed), 0.1))
+	var beta_ok := deg_to_rad(12.0 if loose else 7.0)
+	var slide := maxf(0.0, absf(beta) - beta_ok)
+	if over <= 0.0 and slide <= 0.0:
+		return 0.0
+	tc_active = 0.3
+	# yaw back toward what the driver asked for, and turn the nose into the slide
+	var fix := (r_want - r) * clampf(over * 3.0 + slide * 4.0, 0.0, 1.0) * 7.0
+	fix += -signf(beta) * slide * 3.0
+	angular_velocity += up * clampf(fix * dt, -0.12, 0.12)
+	# the wheel braking that does it scrubs a little speed
+	apply_central_force(-linear_velocity.normalized() * mass * clampf(over + slide, 0.0, 0.6) * 2.5)
+	return clampf((over + slide) * 2.5, 0.0, 0.85)
+
+
 func engine_power() -> float:
 	if damage == null:
 		return 1.0
@@ -769,6 +811,11 @@ func _physics_process(dt: float) -> void:
 	# shift gaps: the push drops for a moment on each upshift
 	if _shift_timer > 0.2 and drive > 0.0:
 		drive *= 0.35
+	tc_active = maxf(0.0, tc_active - dt)
+	_drift_hold = 0.8 if handbrake_in else maxf(0.0, _drift_hold - dt)
+	var esc_cut := _stability(dt, steer_angle, abs_speed) if traction_control else 0.0
+	if esc_cut > 0.0 and drive > 0.0:
+		drive *= 1.0 - esc_cut
 
 	# ---------------- wheels
 	var down := 0
@@ -856,8 +903,10 @@ func _physics_process(dt: float) -> void:
 				var push := drive * engine_force * (1.0 if drive > 0.0 else 0.7) * curve * share * 0.5
 				# traction control: never more push than the tire can take next to its cornering
 				# load (the GAS button is all or nothing). Holding DRIFT switches it off.
-				if not handbrake_in:
-					var room := sqrt(maxf(0.0, pow(mu * spring_f, 2.0) - lat_f * lat_f)) * 0.9
+				if traction_control and not handbrake_in:
+					var room := maxf(sqrt(maxf(0.0, pow(mu * spring_f, 2.0) - lat_f * lat_f)) * 0.97, mu * spring_f * 0.2)
+					if absf(push) > room + 1.0 and abs_speed > 0.5:
+						tc_active = 0.25
 					push = clampf(push, -room, room)
 				long_f += push
 			if brake > 0.0:
@@ -881,7 +930,22 @@ func _physics_process(dt: float) -> void:
 			var ws := 0.0
 			if mag > max_f:
 				ws = clampf((mag - max_f) / (max_f + 1.0), 0.0, 1.0)
-				f *= max_f / mag
+				if absf(drive) > 0.0 and absf(long_f) > max_f * 0.6:
+					# a driven tire spun past its grip: it slides, giving a bit less push, and the
+					# harder it spins the less side grip is left (power oversteer in rear-drive
+					# cars, push in front-drive)
+					# A sliding tire pushes along its slip: the spin (how much faster the tread runs
+					# than the road) against the sideways slide. Just spinning up, most of the grip
+					# goes into wheelspin and the tail steps out; once the car is sliding sideways
+					# the grip swings round to hold it, so a slide can be held with counter-steer.
+					var ratio := mag / max_f
+					var kin := max_f * lerpf(1.0, 0.85, ws)
+					var w_ex := clampf((ratio - 1.0) * 9.0, 0.8, 14.0)
+					var sv := Vector2(w_ex * signf(long_f), -vs).normalized()
+					f = sv * kin
+					f.x = signf(long_f) * minf(absf(f.x), absf(long_f))
+				else:
+					f *= max_f / mag
 			wheel_slip[i] = maxf(ws, clampf((alpha - 0.14) * 2.2, 0.0, 1.0) * clampf(absf(vs) / 4.0, 0.0, 1.0))
 			if not front and handbrake_in and abs_speed > 4.0:
 				wheel_slip[i] = maxf(wheel_slip[i], 0.7)
