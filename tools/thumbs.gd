@@ -1,6 +1,7 @@
 extends SceneTree
 ## Build tool: renders a transparent 3/4-view thumbnail of every vehicle for the garage.
-## xvfb-run godot --path . --script res://tools/thumbs.gd   (writes vehicles/icons/<id>.png)
+## xvfb-run godot --path . --script res://tools/thumbs.gd [-- id,id,...]   (writes vehicles/icons/<id>.png;
+## with ids, only those)
 
 const W := 384
 const H := 240
@@ -43,7 +44,12 @@ func go() -> void:
 	var car := Car.new()
 	car.freeze = true
 	root.add_child(car)
+	var only: Array = []
+	if OS.get_cmdline_user_args().size() > 0:
+		only = Array(OS.get_cmdline_user_args()[0].split(","))
 	for spec in VehicleCatalog.LIST:
+		if not only.is_empty() and not only.has(spec.id):
+			continue
 		car.set_vehicle(spec)
 		for i in 3:
 			await process_frame

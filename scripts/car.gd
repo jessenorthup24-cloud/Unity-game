@@ -7,6 +7,9 @@ extends RigidBody3D
 ## and wheels (see CarDamage). Forward is -Z.
 ## Motorcycles drive on four rays on a narrow track, keep themselves upright and lean their
 ## model (and rider) into the bends.
+## Planes taxi on their landing gear (four rays, no drive to the wheels) and fly with an arcade
+## model: thrust and drag, lift that fades below the stall speed, steering that banks, and a flight
+## path that follows the nose. A ceiling and the world edge turn them back (see _plane_physics).
 
 signal landed(air_time: float)
 signal impact(strength: float)
@@ -38,6 +41,12 @@ var front_share := 0.4
 # the current vehicle
 var spec: Dictionary = {}
 var is_bike := false
+var is_plane := false
+var edge_turn := false     # planes: the autopilot is turning back from the world edge
+var _steer_front := 1.0    # how much the front and rear rows steer (planes with a tail wheel steer at the back)
+var _steer_rear := 0.0
+var _edge_msg := 0.0
+static var _ceiling := -1.0
 var mounts: Array[Vector3] = []
 var radius := PackedFloat32Array([0.44, 0.44, 0.44, 0.44])
 var size := Vector3(1.9, 1.9, 4.6)     # model bounds
@@ -176,6 +185,10 @@ func set_vehicle(s: Dictionary) -> void:
 		s = VehicleCatalog.LIST[0]
 	spec = s
 	is_bike = s.kind == "bike"
+	is_plane = s.kind == "plane"
+	edge_turn = false
+	_steer_front = 1.0
+	_steer_rear = 0.0
 	if model != null:
 		model.queue_free()
 	if damage != null:
@@ -499,6 +512,20 @@ func _build_model(path: String) -> void:
 		for k in 2:
 			var wd: Dictionary = fw if k == 0 else rw
 			_add_wheel_visual(wd, [k * 2, k * 2 + 1], k == 0)
+	elif is_plane:
+		# the gear is part of the body mesh: two rows of contacts, front and rear. A single wheel
+		# (nose or tail) gets two rays close together. The single wheel is the one that steers.
+		var g: Array = spec.gear
+		var wr := 0.3
+		for row in 2:
+			var z: float = g[row * 2]
+			var hx: float = maxf(0.3, float(g[row * 2 + 1]))
+			for k in 2:
+				mounts.append(Vector3(-hx if k == 0 else hx, wr + rest_length - sag, z))
+				radius.append(wr)
+		if float(g[1]) > float(g[3]):
+			_steer_front = 0.0     # tail-dragger: mains in front, the tail wheel steers
+			_steer_rear = -1.0
 	else:
 		# group by axle: front-most pair steers, the rest drive
 		var front: Array = [found[0], found[1]]
@@ -529,6 +556,16 @@ func _build_model(path: String) -> void:
 	# body collision: convex hull of the body, nudged up off the ground
 	var cs := CollisionShape3D.new()
 	cs.shape = body.mesh.create_convex_shape(true, true)
+	var floor_y: float = 0.25 if is_plane else float(spec.get("hull_floor", 0.0))
+	if floor_y > 0.0:
+		# planes (landing gear) and big rigs (mud flaps, trailer legs) have body parts down near
+		# the road: flatten the bottom of the hull so they roll on their wheel rays, not drag
+		var pts := (cs.shape as ConvexPolygonShape3D).points
+		for k in pts.size():
+			pts[k].y = maxf(pts[k].y, floor_y)
+		var hull := ConvexPolygonShape3D.new()
+		hull.points = pts
+		cs.shape = hull
 	add_child(cs)
 	shapes.append(cs)
 	var r0: float = radius[0]
@@ -537,6 +574,8 @@ func _build_model(path: String) -> void:
 	center_of_mass = Vector3(0, clampf(aabb.position.y + aabb.size.y * 0.27, r0 + 0.05, 0.98), zc)
 	if is_bike:
 		center_of_mass.y = r0 + 0.1
+	if is_plane:
+		center_of_mass.y = clampf(aabb.size.y * 0.3, 0.6, 1.2)
 	if spec.has("com_y"):
 		center_of_mass.y = spec.com_y
 	# lamps, beams, exhaust, cameras
@@ -547,7 +586,8 @@ func _build_model(path: String) -> void:
 	exhaust_pos = Vector3(0.15 if is_bike else size.x * 0.25, r0 * (1.1 if is_bike else 0.9), rear_z - (0.25 if is_bike else 0.02))
 	hood_pos = Vector3(0, aabb.end.y - 0.12, front_z * 0.15) if not is_bike else Vector3(0, 1.55, -0.15)
 	engine_pos = Vector3(0, aabb.position.y + aabb.size.y * 0.5, front_z * 0.62) if not is_bike else Vector3(0, r0 * 1.4, 0.0)
-	cam_scale = clampf(maxf(size.z / 4.6, size.y / 1.9), 0.85, 1.6) if not is_bike else 0.72
+	# long rigs and planes get the camera further back so it clears the trailer or the tail
+	cam_scale = clampf(maxf(size.z / 4.6, size.y / 1.9), 0.85, 2.4 if size.z > 9.0 else 1.6) if not is_bike else 0.72
 	_add_rider()
 	inst.free()
 
@@ -765,7 +805,7 @@ func _point_velocity(p: Vector3) -> Vector3:
 ## out) it brakes the slide back into line and backs the throttle off. Returns how much of the
 ## throttle to take away (0..1).
 func _stability(dt: float, steer_angle: float, abs_speed: float) -> float:
-	if _drift_hold > 0.0 or wheels_down < 3 or abs_speed < 4.0 or speed < 0.0 or is_bike or wreck_timer > 0.0:
+	if _drift_hold > 0.0 or wheels_down < 3 or abs_speed < 4.0 or speed < 0.0 or is_bike or is_plane or wreck_timer > 0.0:
 		return 0.0
 	var up := global_basis.y
 	var right := global_basis.x
@@ -854,6 +894,7 @@ func _physics_process(dt: float) -> void:
 	var abs_speed := absf(speed)
 	var space := get_world_3d().direct_space_state
 	var power := engine_power()
+	var hb := handbrake_in and not is_plane   # planes: DRIFT pulls up instead (see _plane_physics)
 	wreck_timer = maxf(0.0, wreck_timer - dt)
 	_grace = maxf(0.0, _grace - dt)
 	morphing = maxf(0.0, morphing - dt)
@@ -885,6 +926,15 @@ func _physics_process(dt: float) -> void:
 			drive *= 0.1
 	misfiring = _misfire > 0.0 and power < 0.6 and power > 0.0 and throttle_in > 0.3
 	drive *= power
+	# planes: the propeller or jet pushes the airframe; the wheels only roll and brake. BRAKE at a
+	# standstill on the ground backs up slowly (a tow) so a plane can't get stuck nose-in.
+	var thrust := 0.0
+	if is_plane:
+		thrust = throttle_in * power
+		if reversing and abs_speed < 3.0:
+			thrust = -0.15 * brake_in
+		drive = 0.0
+		reversing = false
 	# heavy cars take a moment to answer the wheel; less lock at speed
 	var steer_rate := 2.4 if absf(steer_in) > absf(_steer_smooth) else 3.6
 	_steer_smooth = move_toward(_steer_smooth, steer_in, steer_rate * dt)
@@ -893,7 +943,7 @@ func _physics_process(dt: float) -> void:
 	if _shift_timer > 0.2 and drive > 0.0:
 		drive *= 0.35
 	tc_active = maxf(0.0, tc_active - dt)
-	_drift_hold = 0.8 if handbrake_in else maxf(0.0, _drift_hold - dt)
+	_drift_hold = 0.8 if hb else maxf(0.0, _drift_hold - dt)
 	var esc_cut := _stability(dt, steer_angle, abs_speed) if traction_control else 0.0
 	if esc_cut > 0.0 and drive > 0.0:
 		drive *= 1.0 - esc_cut
@@ -954,7 +1004,7 @@ func _physics_process(dt: float) -> void:
 				best_load = spring_f
 				main_s = s
 			var toe: float = damage.toe[i] if damage != null else 0.0
-			var fwd := fwd_car.rotated(up, -(steer_angle if front else 0.0) + toe)
+			var fwd := fwd_car.rotated(up, -steer_angle * (_steer_front if front else _steer_rear) + toe)
 			fwd = (fwd - n * fwd.dot(n)).normalized()
 			var side := fwd.cross(n)
 			var pv := _point_velocity(hit.position)
@@ -969,7 +1019,7 @@ func _physics_process(dt: float) -> void:
 			mu *= clampf(1.08 - 0.08 * spring_f / fz0, 0.82, 1.06)
 			# a road car is set up to push wide at the limit rather than swap ends
 			var lat_k := 0.96 if front else 1.04
-			if not front and handbrake_in:
+			if not front and hb:
 				mu *= 0.6
 				lat_k = 0.55
 			# slip-angle curve: builds to a peak at ~9 degrees (tarmac), then falls away as it slides
@@ -984,21 +1034,26 @@ func _physics_process(dt: float) -> void:
 				var push := drive * engine_force * (1.0 if drive > 0.0 else 0.7) * curve * share * 0.5
 				# traction control: never more push than the tire can take next to its cornering
 				# load (the GAS button is all or nothing). Holding DRIFT switches it off.
-				if traction_control and not handbrake_in:
+				if traction_control and not hb:
 					var room := maxf(sqrt(maxf(0.0, pow(mu * spring_f, 2.0) - lat_f * lat_f)) * 0.97, mu * spring_f * 0.2)
 					if absf(push) > room + 1.0 and abs_speed > 0.5:
 						tc_active = 0.25
 					push = clampf(push, -room, room)
 				long_f += push
 			if brake > 0.0:
-				var bstop := minf(brake_force * (0.3 if front else 0.2) * brake, absf(vf) * quarter / dt)
+				var bshare := 0.3 if front else 0.2
+				if is_plane:
+					# planes brake on the main gear only (a braked nose wheel tips the nose in)
+					var steers := _steer_front if front else -_steer_rear
+					bshare = 0.0 if steers != 0.0 else 0.22
+				var bstop := minf(brake_force * bshare * brake, absf(vf) * quarter / dt)
 				long_f -= signf(vf) * bstop
-			if not front and handbrake_in:
+			if not front and hb:
 				var stop2 := minf(brake_force * 0.3, absf(vf) * quarter / dt)
 				long_f -= signf(vf) * stop2
 			# rolling resistance + soft ground drag
 			long_f -= clampf(vf, -1.0, 1.0) * spring_f * 0.013 + vf * quarter * DRAG[s] * 0.035 / (grip_off * grip_off if loose else 1.0)
-			if absf(drive) < 0.01 and brake < 0.01:
+			if absf(drive) < 0.01 and brake < 0.01 and absf(thrust) < 0.01:
 				# engine braking
 				long_f -= clampf(vf, -1.0, 1.0) * quarter * 0.7
 				# parked: hold position on slopes
@@ -1028,7 +1083,7 @@ func _physics_process(dt: float) -> void:
 				else:
 					f *= max_f / mag
 			wheel_slip[i] = maxf(ws, clampf((alpha - 0.14) * 2.2, 0.0, 1.0) * clampf(absf(vs) / 4.0, 0.0, 1.0))
-			if not front and handbrake_in and abs_speed > 4.0:
+			if not front and hb and abs_speed > 4.0:
 				wheel_slip[i] = maxf(wheel_slip[i], 0.7)
 			slip_sum += wheel_slip[i]
 			load_sum += spring_f
@@ -1045,7 +1100,7 @@ func _physics_process(dt: float) -> void:
 			var spin_rate := vf / wr
 			if absf(drive) > 0.6 and ws > 0.3:
 				spin_rate += signf(drive) * 30.0
-			if (not front and handbrake_in) or (brake > 0.95 and ws > 0.2):
+			if (not front and hb) or (brake > 0.95 and ws > 0.2):
 				spin_rate *= 0.1
 			_spin[i] += spin_rate * dt
 		else:
@@ -1074,14 +1129,21 @@ func _physics_process(dt: float) -> void:
 		if grounded[r]:
 			apply_force(-up * ar, xf.basis * mounts[r])
 
-	# aero drag + a little downforce
-	apply_central_force(-vel * vel.length() * 0.42 * _mass_k)
-	if down > 0:
-		apply_central_force(-up * abs_speed * abs_speed * 0.7 * _mass_k)
+	if is_plane:
+		_plane_physics(dt, xf, thrust, down)
+	else:
+		# aero drag + a little downforce
+		apply_central_force(-vel * vel.length() * 0.42 * _mass_k)
+		if down > 0:
+			apply_central_force(-up * abs_speed * abs_speed * 0.7 * _mass_k)
 
 	# air control and airtime (angular accelerations in the car's local axes)
 	var local_acc := Vector3.ZERO
-	if down == 0:
+	if is_plane:
+		# flying is the point: no air-time tricks, and a landing is not a jump landing
+		air_time = air_time + dt if down == 0 else 0.0
+		_was_air = false
+	elif down == 0:
 		air_time += dt
 		apply_central_force(Vector3.DOWN * 0.8 * mass)
 		local_acc = Vector3(-(throttle_in - brake_in) * 1.0, -steer_in * 1.0, -steer_in * 0.6)
@@ -1092,7 +1154,7 @@ func _physics_process(dt: float) -> void:
 		_was_air = false
 		air_time = 0.0
 		# a touch of yaw help so handbrake turns stay catchable
-		if handbrake_in and abs_speed > 5.0:
+		if hb and abs_speed > 5.0:
 			local_acc = Vector3(0, -_steer_smooth * 0.6, 0)
 	if local_acc != Vector3.ZERO:
 		angular_velocity += xf.basis * local_acc * dt
@@ -1102,7 +1164,7 @@ func _physics_process(dt: float) -> void:
 		var w_roll := angular_velocity.dot(fwd_car)
 		var k := 40.0 if down > 0 else 8.0
 		angular_velocity += fwd_car * (roll * k - w_roll * (8.0 if down > 0 else 2.0)) * dt
-	if angular_velocity.length() > 12.0:
+	if angular_velocity.length() > 12.0 and not is_plane:
 		angular_velocity = angular_velocity.normalized() * 12.0
 
 	# water: buoyancy + heavy drag
@@ -1141,6 +1203,9 @@ func _physics_process(dt: float) -> void:
 		target_rpm += absf(throttle_in) * 1800.0
 	if abs_speed < 1.0:
 		target_rpm = 900.0 + maxf(throttle_in, brake_in) * 2600.0
+	if is_plane:
+		gear = 1
+		target_rpm = 900.0 + absf(thrust) * 2300.0 + clampf(abs_speed / top_speed, 0.0, 1.0) * 500.0
 	if power <= 0.0:
 		target_rpm = 0.0
 	rpm = lerpf(rpm, minf(target_rpm, 7000.0), dt * (6.0 if _shift_timer > 0.2 else 10.0))
@@ -1253,3 +1318,90 @@ func _process(dt: float) -> void:
 	if beams.visible and damage != null:
 		for b in beams.get_children():
 			b.visible = damage.lamp_ok_side(float(b.get_meta("side", 0.0)))
+
+
+## Highest a plane may fly: a good way above the highest ground.
+static func plane_ceiling() -> float:
+	if _ceiling < 0.0:
+		var top := 0.0
+		for h in WorldData.heights:
+			top = maxf(top, h)
+		_ceiling = top + 220.0
+	return _ceiling
+
+
+## Arcade flight. Thrust and drag set the top speed. Lift holds the plane up once it is faster
+## than its stall speed and fades out below it. In the air the flight path is pulled onto the nose
+## (no sideslip, no mushing), steering sets a bank angle and the bank turns the plane, DRIFT pulls
+## the nose up and BRAKE pushes it down. Too slow and the nose drops. Near the ceiling the nose is
+## held down, and near the world edge an autopilot banks it round toward the middle.
+func _plane_physics(dt: float, xf: Transform3D, thrust: float, down: int) -> void:
+	var b := xf.basis
+	var fwd := -b.z
+	var up := b.y
+	var right := b.x
+	var vel := linear_velocity
+	var lv := b.inverse() * vel
+	var v := -lv.z
+	var stall: float = spec.get("stall", 20.0)
+	var acc: float = spec.accel
+	var pos := xf.origin
+	# thrust and drag: full throttle settles at the top speed
+	apply_central_force(fwd * thrust * mass * acc)
+	apply_central_force(-vel * vel.length() * (mass * acc / (top_speed * top_speed)))
+	# lift, weaker as the air thins under the ceiling
+	var ceiling := plane_ceiling()
+	var lift := smoothstep(0.55, 1.0, v / stall)
+	if pos.y > ceiling:
+		lift *= clampf(1.0 - (pos.y - ceiling) / 40.0, 0.0, 1.0)
+	var pulling := handbrake_in
+	if down > 0 and thrust < 0.3 and not pulling:
+		lift *= 0.35     # rolling out after touchdown: spoilers up, no bouncing back into the air
+	apply_central_force(up * mass * 9.81 * lift)
+	var air := clampf(v / stall, 0.0, 1.0)
+	if down == 0:
+		# the flight path follows the nose
+		apply_central_force(b * Vector3(-lv.x * 1.6, -lv.y * 2.2, 0.0) * mass * air)
+	elif v > stall * 0.7 and pulling:
+		# rotating on the take-off roll: the raised nose lifts the plane off
+		apply_central_force(b * Vector3(0.0, -lv.y * 2.2, 0.0) * mass * air)
+
+	var bank := -asin(clampf(right.y, -1.0, 1.0))     # + = right wing down
+	var pitch := asin(clampf(fwd.y, -1.0, 1.0))
+	var steer := steer_in
+	var pitch_cmd := (1.0 if handbrake_in else 0.0) - brake_in
+	# world edge: bank round toward the middle and level the nose
+	edge_turn = false
+	var half := WorldData.half - 260.0
+	if down == 0 and (absf(pos.x) > half or absf(pos.z) > half):
+		var to_c := Vector3(-pos.x, 0.0, -pos.z).normalized()
+		var hd := Vector3(fwd.x, 0.0, fwd.z).normalized()
+		if hd.dot(to_c) < 0.75:
+			edge_turn = true
+			steer = -1.0 if hd.cross(to_c).y > 0.0 else 1.0
+			pitch_cmd = clampf(-pitch * 3.0, -1.0, 1.0)
+			_edge_msg -= dt
+			if _edge_msg <= 0.0 and Game.inst != null and Game.inst.hud != null:
+				Game.inst.hud.show_trick("TURNING BACK")
+				_edge_msg = 1.0
+	if pos.y > ceiling - 25.0 and pitch > 0.0:
+		pitch_cmd = minf(pitch_cmd, -0.6)
+	if down == 0 and v < stall * 0.7:
+		pitch_cmd = minf(pitch_cmd, -0.8)     # stalled: the nose drops until it flies again
+
+	if down == 0:
+		var max_bank := deg_to_rad(70.0 if edge_turn else 55.0)
+		var roll_err := steer * max_bank - bank
+		if up.y < 0.0 and absf(pitch_cmd) < 0.01:
+			# upside down with the stick centred: roll back upright (the short way round)
+			roll_err = steer * max_bank - atan2(-right.y, up.y)
+		var roll_rate := clampf(roll_err * 2.6, -2.2, 2.2)
+		var pitch_rate := pitch_cmd * clampf(v / stall, 0.35, 1.0)
+		if absf(pitch_cmd) < 0.01 and absf(pitch) < deg_to_rad(60.0) and up.y > 0.0:
+			pitch_rate = -pitch * 0.5     # hands off: the nose eases back to level
+		var turn := 1.6 * 9.81 * tan(clampf(bank, -1.3, 1.3)) / maxf(v, 12.0) * air
+		var want := right * pitch_rate + fwd * roll_rate - Vector3.UP * turn
+		angular_velocity = angular_velocity.lerp(want, clampf(dt * 5.0, 0.0, 1.0))
+	elif v > stall * 0.75 and pitch_cmd > 0.0:
+		# pull back on the take-off roll to lift the nose
+		angular_velocity += right * (0.45 * pitch_cmd - angular_velocity.dot(right)) * clampf(dt * 4.0, 0.0, 1.0)

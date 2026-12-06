@@ -299,7 +299,9 @@ func _tricks(dt: float) -> void:
 				_pay(int(_drift_t * 10.0), "DRIFT")
 			_drift_t = 0.0
 	# speed: holding over 100 km/h without hitting anything
-	if spd > 27.8 and _crash_cool <= 0.0:
+	# planes in the air are not speed runs (Car never sends them a landing either: no air coins)
+	var flying := car.is_plane and car.wheels_down == 0
+	if spd > 27.8 and _crash_cool <= 0.0 and not flying:
 		_speed_t += dt
 		_speed_off = 0.0
 		if _speed_t >= 30.0:   # long runs pay as they go
@@ -317,7 +319,7 @@ func _tricks(dt: float) -> void:
 		if _air_wait <= 0.0:
 			_pay(_air_pending, "BIG AIR" if _air_pending >= 25 else "AIR")
 			_air_pending = 0
-	elif car.wheels_down == 0 and car.air_time > 0.7:
+	elif car.wheels_down == 0 and car.air_time > 0.7 and not car.is_plane:
 		game.hud.show_trick("AIR  %.1f s" % car.air_time)
 	elif _drift_t >= 1.0:
 		game.hud.show_trick("DRIFT  +%d" % int(_drift_t * 10.0))

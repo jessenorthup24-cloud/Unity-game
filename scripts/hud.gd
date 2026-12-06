@@ -1313,6 +1313,15 @@ func _drive_input(dt: float) -> void:
 	car.throttle_in = _throttle
 	car.brake_in = 1.0 if brake.held or kb_brake else 0.0
 	car.handbrake_in = drift.held or Input.is_key_pressed(KEY_SPACE)
+	# planes: DRIFT pulls the nose up, and in the air BRAKE pushes it down
+	var up_txt := "UP" if car.is_plane else "DRIFT"
+	var down_txt := "DOWN" if car.is_plane and car.wheels_down == 0 else "BRAKE"
+	if drift.text != up_txt:
+		drift.text = up_txt
+		drift.queue_redraw()
+	if brake.text != down_txt:
+		brake.text = down_txt
+		brake.queue_redraw()
 	var steer := 0.0
 	if Settings.get_v("tilt"):
 		# gravity across the screen (landscape, already turned to match the screen): the right

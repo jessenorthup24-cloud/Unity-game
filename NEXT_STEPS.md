@@ -1,6 +1,6 @@
 # Backroads: where things stand and what's next
 
-Handoff notes, last updated Dec 6, 2026 (latest release: build-29, commit aba6f45).
+Handoff notes, last updated Dec 6, 2026.
 
 ## Where things stand
 
@@ -27,20 +27,14 @@ Shipped on Dec 6 (builds 17 to 29):
 
 ## Next steps
 
-1. **Planes and big rigs (on hold).** These wait for Jesse's asset packs (Lowpoly Vehicle Mega Pack).
-   Don't build stand-in models without asking him first. Once the files are available:
-   - Export them like the other vehicles (`tools/blender/export_vehicles.py`): a `Body` mesh plus
-     `Wheel_<n>` children on the axle centers. Add icons in `vehicles/icons/`.
-   - Re-pack `private_assets.bin` with `tools/private_assets.sh pack`. This needs the `ASSETS_KEY`
-     secret, so it has to run where that key is available. The repo is public, so the raw model
-     files must never be committed.
-   - Add entries to `VehicleCatalog.LIST` and `PRICES`. Big rigs: heavy mass (about 9,000 kg),
-     a diesel sound, soft suspension.
-   - Planes need a new `kind: "plane"` with flight handling in `scripts/car.gd`. Plan: throttle
-     gives thrust, lift fades at low speed, steering banks and yaws, pitch goes on the drift and
-     brake buttons in the air, landing gear for taxiing, an altitude cap and a turn-back at the
-     world edge. Keep planes from farming the air-time coin rewards in `scripts/coins.gd`.
+1. **New controls (requested Dec 6).** Jesse sent a button sheet (steering wheel, 2WD/4WD, diff
+   lock, winch, hitch, parking brake, NOS, cruise control, fuel pump and more) and asked for:
+   steering-wheel control option, 2WD/4WD switch, locked/unlocked differential, hitch for semis
+   and pulling trailers, a winch every vehicle can use (like "Off The Road"), a parking brake that
+   holds on hills, NOS as a toggle, cruise control, and limited fuel that needs refueling.
 2. **Check on the phone.** These haven't been tested on the S24 yet:
+   - Planes and big rigs (build after 29): take-off from a road, flight feel, landings, the
+     edge turn-back, and the stand-in engine sounds (the packs have no aircraft sounds).
    - The vehicle switch between real pack vehicles (it was only tested on the wagon locally).
    - Speed of the 4096 shadow atlas, rain particles and the thicker fog.
    - How tilt steering and horizon tilt feel.
@@ -48,6 +42,22 @@ Shipped on Dec 6 (builds 17 to 29):
 3. **Possible polish**
    - The SWAP strip shows 6 vehicles at most. The garage has the rest.
    - Ramps could get a small arrow sign on the road ahead of them.
+
+## Planes and big rigs (shipped Dec 6)
+
+- Big rigs `semi`, `boxrig`, `logger`, `tanker` (Trucks & Buses.blend): about 9 t, soft springs,
+  diesel. `"hull_floor"` flattens the bottom of the collision hull so mud flaps don't drag.
+- Planes `bushplane`, `biplane`, `warbird`, `stealth` (Aircraft.blend), exported with
+  `tools/blender/export_aircraft.py` (everything merged into `Body`; give the nose heading per
+  plane; it prints the `"gear"` rows for the catalog). Flight lives in `Car._plane_physics`: GAS is
+  thrust, steering banks, DRIFT (labelled UP) pulls up, BRAKE (DOWN in the air) pushes down,
+  hands off levels out, the nose drops in a stall, ceiling = highest ground + 220 m, autopilot
+  turn-back 260 m inside the world edge. Brakes act on the main gear only. Planes never send
+  `landed`, so no air coins, and no speed-run coins while airborne.
+- `tools/flight_test.gd` flies every plane on a test pad (take-off, cruise, turn, stall, loop,
+  inverted recovery, landing, edge, taxi). Pack aircraft that sit at showcase angles or have
+  their gear up (Aircraft_010, 015, 021, 023, 031) were skipped.
+- Icons: `xvfb-run godot --path . --script res://tools/thumbs.gd -- id,id` renders only those.
 
 ## Working on it
 

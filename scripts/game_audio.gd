@@ -17,6 +17,10 @@ const ENGINES := {
 	"atv": {"single": "atv_loop", "horn": "scooter_horn", "shift": ""},
 	"bike": {"set": "dirt_bike", "horn": "motorbike_horn", "shift": "motorbike_gear_shift"},
 	"sportbike": {"set": "motorbike", "horn": "motorbike_horn", "shift": "motorbike_gear_shift", "pops": true},
+	# the packs have no aircraft engines: a low-pitched quad loop drones like a propeller, and a
+	# high engine loop whines like a jet (Car keeps plane rpm low so the pitch stays down)
+	"prop": {"single": "atv_loop", "horn": "car_horn_short_01", "shift": ""},
+	"jet": {"single": "car_high_loop", "horn": "truck_air_horn_02", "shift": ""},
 }
 const ROLL := {
 	WorldData.S.ASPHALT: "asphalt_roll_loop", WorldData.S.CONCRETE: "asphalt_roll_loop",
