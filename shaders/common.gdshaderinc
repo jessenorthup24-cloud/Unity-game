@@ -24,6 +24,12 @@ float toon(float x) {
 	return mix(x, b, br_toon);
 }
 
+// Direct light for the cartoon look: the facing snaps to bands, but the shadow edge keeps the
+// shadow map's own soft filtering, so shadow borders stay smooth instead of turning into stair steps.
+float toon_light(float ndl, float att) {
+	return mix(ndl * att, toon(ndl) * smoothstep(0.12, 0.88, att), br_toon);
+}
+
 // Bolder colors: more saturation and a little more contrast.
 vec3 toon_albedo(vec3 c) {
 	float l = dot(c, vec3(0.299, 0.587, 0.114));

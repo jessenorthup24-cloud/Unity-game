@@ -64,6 +64,21 @@ static func _rot_y_unity(v: Vector3, deg: float) -> Vector3:
 	return Vector3(v.x * cos(a) + v.z * sin(a), v.y, -v.x * sin(a) + v.z * cos(a))
 
 
+## Sun shadows. Two cascades: a sharp one for the first stretch around the car and a coarser one
+## behind it, blended so the seam doesn't show. level 2 = high quality, 1 = normal, 0 = safe mode.
+static func shadow_quality(sun: DirectionalLight3D, level: int) -> void:
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if level == 0 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_split_1 = 0.3
+	sun.directional_shadow_blend_splits = level > 0
+	sun.directional_shadow_max_distance = [40.0, 60.0, 85.0][level]
+	sun.directional_shadow_fade_start = 0.85
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.0
+	sun.shadow_blur = 1.6
+	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][level], true)
+
+
 static func _gp(name: String, v) -> void:
 	RenderingServer.global_shader_parameter_set(name, v)
 

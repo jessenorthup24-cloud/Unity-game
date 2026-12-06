@@ -88,7 +88,7 @@ void fragment() {
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
-		DIFFUSE_LIGHT += LIGHT_COLOR / PI * (toon(ndl * ATTENUATION) * exposure_mul);
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * (toon_light(ndl, ATTENUATION) * exposure_mul);
 		if (v_shine > 0.05) {
 			vec3 H = normalize(VIEW + LIGHT);
 			float sp = pow(clamp(dot(NORMAL, H), 0.0, 1.0), gloss) * ATTENUATION;

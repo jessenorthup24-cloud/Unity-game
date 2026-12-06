@@ -14,8 +14,8 @@ After that the game updates itself: every push to `main` builds a new release, a
 ## Features
 - 21 places to discover (village, diner, Sun Arch, Crystal Cave, Lucky Strike Mine, crash site, lighthouse, fire lookout,
   Frostpeak Tunnel, ski lodge and chairlift, frozen lake, observatory, radio tower, wind farm, ice cave, waterfall, ...)
-- Coins: about 2,500 gold coins along the roads, off-road and around the places to find, back 5 minutes after
-  you grab them, plus coins for big air, drifts and speed runs (lost if you crash before the trick ends)
+- Coins: about 840 gold coins worth 10 each, in short lines along the roads, trails over hill crests off-road
+  and rings around the places to find, back 5 minutes after you grab them, plus coins for big air, drifts and speed runs (lost if you crash before the trick ends)
 - A car shop: you start in the Backroads Wagon and buy the rest with coins (800 to 15,000)
 - Cartoon look: hard light bands, one flat cool shade tone and bolder colors (Cel shading in the menu turns it off)
 - A garage of 28 vehicles: supercars (track hypercar, V12 supercar, turbo berlinetta, flat-six turbo), tuners and
@@ -89,7 +89,7 @@ Code map:
 - `scripts/traffic.gd`: traffic on the highways and boats at sea; `scripts/train.gd`: the railway
 - `scripts/game_audio.gd`: sound mixing; `scripts/updater.gd`: over-the-air updates; `scripts/world_data.gd`: world queries
 - `scripts/coins.gd`: coins and trick earnings; `scripts/wallet.gd`: coins and owned vehicles; `scripts/toon.gd`: cel shading
-- `shaders/`: flat-shaded world, water, sky, light halos, beams, particles, coins, ink outlines (`outline.gdshader`)
+- `shaders/`: flat-shaded world, water, sky, light halos, beams, particles, coins
 - `tools/route_test.gd`: drives through caves, over road edges and across junctions; `worldgen --diagnose` checks the map
 
 The signing key is committed on purpose so anyone (and CI) can build updates that install over the previous version.

@@ -51,8 +51,7 @@ func run(which: Array) -> void:
 	we.environment = env
 	root.add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 90.0
+	DayNight.shadow_quality(sun, int(OS.get_environment("SHOT_SHADOW")) if OS.get_environment("SHOT_SHADOW") != "" else 2)
 	root.add_child(sun)
 	sky = load("res://scripts/sky.gd").new()
 	sky.sun = sun

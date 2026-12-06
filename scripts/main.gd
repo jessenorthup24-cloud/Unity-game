@@ -201,9 +201,6 @@ func _setup() -> void:
 	# light, sky and fog
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.shadow_bias = 0.06
-	sun.shadow_normal_bias = 1.2
 	sun.light_specular = 0.6
 	add_child(sun)
 	var we := WorldEnvironment.new()
@@ -314,8 +311,7 @@ func apply_quality() -> void:
 	vp.scaling_3d_scale = clampf(float(target) / maxf(1.0, short_side), 0.5, 1.0)
 	vp.msaa_3d = Viewport.MSAA_DISABLED if safe else (Viewport.MSAA_4X if hq else Viewport.MSAA_2X)
 	if sun != null:
-		sun.directional_shadow_max_distance = 90.0 if hq else (40.0 if safe else 55.0)
-	RenderingServer.directional_shadow_atlas_set_size(2048 if hq else 1024, true)
+		DayNight.shadow_quality(sun, 0 if safe else (2 if hq else 1))
 	if runtime != null:
 		runtime.apply_quality()
 

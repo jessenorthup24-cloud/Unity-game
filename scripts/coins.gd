@@ -1,13 +1,14 @@
 class_name Coins
 extends Node3D
 ## Gold coins all over the island, and coins earned by driving well.
-## Pickups: lines of coins along every road, clusters off-road and rings at the places to find.
+## Pickups are placed, not sprinkled: a short line every couple of hundred metres of road, a trail
+## of coins over hill crests off-road (where you'd catch air anyway) and rings at the places to find.
 ## A collected coin comes back RESPAWN seconds later. They are drawn as MultiMeshes in 128 m
 ## buckets (each fades out past VIEW m) and spin in the shader, so they cost almost nothing.
 ## Earnings: catching air, drifting and holding a high speed, each paid when the trick ends and
 ## only if it ends without a crash (a hard hit or a wreck loses what was building up).
 
-const VALUE := 5
+const VALUE := 10
 const RESPAWN := 300.0
 const PICK_R := 3.6
 const CELL := 32.0
@@ -70,7 +71,7 @@ func _cell(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x / CELL), floori(p.z / CELL))
 
 
-## A line of five coins every 70-110 m of road, weaving between the lanes, in tunnels and on
+## A line of five coins every 180-280 m of road, weaving between the lanes, in tunnels and on
 ## bridges too (the road's own height, not the ground's).
 func _place_on_roads(rng: RandomNumberGenerator) -> void:
 	for r in WorldData.roads:
@@ -87,15 +88,16 @@ func _place_on_roads(rng: RandomNumberGenerator) -> void:
 				var d := dir[j]
 				var rt := Vector3(-d.y, 0.0, d.x)
 				_add(p[j] + rt * side + Vector3.UP * 1.0)
-			i += rng.randi_range(35, 55)   # samples are 2 m apart
+			i += rng.randi_range(90, 140)   # samples are 2 m apart
 
 
-## Clusters of three to six coins scattered over the land, away from water and roads.
+## Short trails of coins over hill crests and rises off-road, away from water and roads: a reason
+## to leave the road and take the jump, without coins in every field.
 func _place_offroad(rng: RandomNumberGenerator) -> void:
 	var h := WorldData.half - 30.0
 	var placed := 0
 	var tries := 0
-	while placed < 420 and tries < 6000:
+	while placed < 110 and tries < 20000:
 		tries += 1
 		var x := rng.randf_range(-h, h)
 		var z := rng.randf_range(-h, h)
@@ -107,6 +109,10 @@ func _place_offroad(rng: RandomNumberGenerator) -> void:
 		# not on cliffs: the ground must be fairly level across the cluster
 		var g2 := WorldData.ground_height(x + 6.0, z + 6.0)
 		if absf(g2 - g) > 4.0:
+			continue
+		# on a rise: higher than the ground 18 m around it
+		var around := (WorldData.ground_height(x + 18.0, z) + WorldData.ground_height(x - 18.0, z) + WorldData.ground_height(x, z + 18.0) + WorldData.ground_height(x, z - 18.0)) * 0.25
+		if g - around < 1.2:
 			continue
 		var n := rng.randi_range(3, 6)
 		var a := rng.randf() * TAU
