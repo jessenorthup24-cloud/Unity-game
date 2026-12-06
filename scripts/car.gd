@@ -93,6 +93,7 @@ var _tunnel_timer := 0.0
 var _spin := [0.0, 0.0, 0.0, 0.0]
 var _last_comp := [0.0, 0.0, 0.0, 0.0]
 var _had_contact := [false, false, false, false]
+var morphing := 0.0        # seconds left of a mid-drive vehicle switch (see morph_to)
 var _grace := 0.0          # seconds after a spawn, swap, flip or respawn: no crash damage from the drop
 var _susp_len := [0.5, 0.5, 0.5, 0.5]
 var _shift_timer := 0.0
@@ -234,6 +235,84 @@ func set_vehicle(s: Dictionary) -> void:
 	damage.setup(self, _damage_meshes, _albedo_damage)
 	_grace = 2.0
 	vehicle_changed.emit()
+
+
+## Switches to another vehicle on the move: same spot, heading and speed. The old body spins and
+## shrinks away inside a flash while the new one grows in with a little overshoot, and the
+## suspension gives a small hop so a bigger vehicle never starts inside the ground.
+func morph_to(s: Dictionary) -> void:
+	var xf := global_transform
+	var lv := linear_velocity
+	var av := angular_velocity
+	var up := xf.basis.y.normalized()
+	var old := model
+	model = null           # set_vehicle would free it; it plays its way out below instead
+	set_vehicle(s)
+	global_transform = Transform3D(xf.basis, xf.origin + Vector3.UP * 0.35)
+	linear_velocity = lv + Vector3.UP * (1.6 if wheels_down > 0 else 0.0)
+	angular_velocity = up * av.dot(up)   # keep the yaw, drop any roll or pitch wobble
+	morphing = 0.6
+	_grace = maxf(_grace, 2.5)
+	if old != null:
+		var spin := 0.9 if randf() < 0.5 else -0.9
+		var t1 := old.create_tween().set_parallel()
+		t1.tween_property(old, "scale", Vector3.ONE * 0.02, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		t1.tween_property(old, "rotation:y", old.rotation.y + spin, 0.28)
+		t1.chain().tween_callback(old.queue_free)
+	model.scale = Vector3.ONE * 0.02
+	var t2 := model.create_tween()
+	t2.tween_interval(0.12)
+	t2.tween_property(model, "scale", Vector3.ONE, 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_morph_flash()
+
+
+## A bright shell and two rings that burst outward and fade, centered on the body.
+func _morph_flash() -> void:
+	var root := Node3D.new()
+	add_child(root)
+	root.position = Vector3(0, 1.0, 0)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.no_depth_test = false
+	mat.albedo_color = Color(0.7, 0.88, 1.0, 0.5)
+	var shell := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.radial_segments = 16
+	sm.rings = 8
+	shell.mesh = sm
+	shell.material_override = mat
+	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shell.scale = Vector3(1.2, 0.8, 2.2)
+	root.add_child(shell)
+	var ring_mat := mat.duplicate() as StandardMaterial3D
+	ring_mat.albedo_color = Color(1.0, 0.8, 0.35, 1.0)
+	var rings: Array[MeshInstance3D] = []
+	for k in 2:
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.92
+		tm.outer_radius = 1.0
+		tm.rings = 32
+		tm.ring_segments = 4
+		ring.mesh = tm
+		ring.material_override = ring_mat
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.position.y = -0.6 + k * 1.0
+		ring.scale = Vector3.ONE * 1.5
+		root.add_child(ring)
+		rings.append(ring)
+	var t := root.create_tween().set_parallel()
+	t.tween_property(shell, "scale", Vector3(2.6, 1.7, 3.8), 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.tween_property(mat, "albedo_color:a", 0.0, 0.32).set_ease(Tween.EASE_OUT)
+	for k in rings.size():
+		t.tween_property(rings[k], "scale", Vector3.ONE * (5.5 + k * 1.5), 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).set_delay(k * 0.06)
+	t.tween_property(ring_mat, "albedo_color:a", 0.0, 0.5).set_delay(0.08)
+	t.chain().tween_callback(root.queue_free)
 
 
 func repair() -> void:
@@ -777,6 +856,7 @@ func _physics_process(dt: float) -> void:
 	var power := engine_power()
 	wreck_timer = maxf(0.0, wreck_timer - dt)
 	_grace = maxf(0.0, _grace - dt)
+	morphing = maxf(0.0, morphing - dt)
 	# once it has settled on all four wheels the drop is over
 	if _grace > 0.25 and not grounded.has(false):
 		_grace = 0.25

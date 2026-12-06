@@ -370,9 +370,36 @@ func swap_vehicle(spec: Dictionary) -> void:
 	if not car.in_tunnel and p.y < g + 0.3:
 		p.y = g + 0.3
 	car.teleport(p + Vector3.UP * 0.9, Basis.looking_at(f.normalized(), Vector3.UP))
+	_note_recent(car.spec.id)
 	Settings.set_v("vehicle", car.spec.id)
 	Settings.save()
 	rig.snap()
+
+
+## Switches vehicle without stopping (the SWAP strip): keeps the spot, heading and speed and plays
+## the transform. Not while wrecked or for a vehicle you do not own.
+func morph_vehicle(spec: Dictionary) -> bool:
+	if spec.id == car.spec.get("id", "") or not Wallet.owns(spec.id) or car.wreck_timer > 0.0 or car.morphing > 0.0:
+		return false
+	car.morph_to(spec)
+	audio.morph()
+	rig.kick(9.0)
+	_note_recent(car.spec.id)
+	Settings.set_v("vehicle", car.spec.id)
+	Settings.save()
+	return true
+
+
+## The last few vehicles you drove, newest first (the SWAP strip lists these first).
+func _note_recent(id: String) -> void:
+	var ids := String(Settings.get_v("recent")).split(",", false)
+	var i := ids.find(id)
+	if i >= 0:
+		ids.remove_at(i)
+	ids.insert(0, id)
+	if ids.size() > 8:
+		ids.resize(8)
+	Settings.set_v("recent", ",".join(ids))
 
 
 ## Rights a flipped vehicle where it lies (the reset button), unless it fell off the world.

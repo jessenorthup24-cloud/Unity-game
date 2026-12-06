@@ -146,7 +146,7 @@ func _on_vehicle(quiet := false) -> void:
 			_set_loop(layers[i], "")
 		_set_loop(decel, "")
 		_set_loop(single, SFX + _profile.single + ".ogg")
-	if not quiet and _profile.has("set"):
+	if not quiet and car.morphing <= 0.0 and _profile.has("set"):
 		play(_profile.set + "_start", 0.8)
 
 
@@ -211,6 +211,51 @@ func coin() -> void:
 	p.stream = _coin_wav
 	p.volume_db = linear_to_db(0.55)
 	p.pitch_scale = 1.0 + _coin_step * 0.04
+	p.play()
+
+
+## The mid-drive vehicle switch: an airy whoosh that sweeps up, with a soft bright shimmer on top.
+var _morph_wav: AudioStreamWAV
+
+
+func morph() -> void:
+	if not bool(Settings.get_v("sound")):
+		return
+	if _morph_wav == null:
+		var rate := 22050
+		var n := int(rate * 0.6)
+		var data := PackedByteArray()
+		data.resize(n * 2)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 11
+		var lp := 0.0
+		var lp2 := 0.0
+		var ph := 0.0
+		for i in n:
+			var t := float(i) / rate
+			var u := t / 0.6
+			# band of noise whose center sweeps up: a one-pole low-pass minus a slower one
+			var k := lerpf(0.04, 0.45, u * u)
+			var w := rng.randf() * 2.0 - 1.0
+			lp += (w - lp) * k
+			lp2 += (lp - lp2) * k * 0.25
+			var env := sin(PI * minf(u * 1.3, 1.0)) * (1.0 - u * 0.4)
+			ph += TAU * lerpf(700.0, 1900.0, u) / rate
+			var shimmer := sin(ph) * 0.18 * exp(-absf(u - 0.45) * 6.0)
+			var v := (lp - lp2) * 2.4 + shimmer
+			data.encode_s16(i * 2, int(clampf(v * env, -1.0, 1.0) * 24000.0))
+		_morph_wav = AudioStreamWAV.new()
+		_morph_wav.format = AudioStreamWAV.FORMAT_16_BITS
+		_morph_wav.mix_rate = rate
+		_morph_wav.data = data
+	var p := _shots[0]
+	for s in _shots:
+		if not s.playing:
+			p = s
+			break
+	p.stream = _morph_wav
+	p.volume_db = linear_to_db(0.7)
+	p.pitch_scale = 1.0
 	p.play()
 
 

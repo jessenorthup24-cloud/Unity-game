@@ -18,6 +18,8 @@ After that the game updates itself: every push to `main` builds a new release, a
   and rings around the places to find, back 5 minutes after you grab them, plus coins for big air, drifts and speed runs (lost if you crash before the trick ends)
 - Jump ramps: striped kickers beside straight roads (facing the traffic on that side) and big ones out in
   the desert, each with a few coins over the landing
+- Switch on the move: the SWAP button opens a strip of your vehicles (most recent first); tapping one
+  transforms the car into it in a flash, keeping your spot, heading and speed
 - A car shop: you start in the Backroads Wagon and buy the rest with coins (800 to 15,000)
 - Cartoon look: hard light bands, one flat cool shade tone and bolder colors (Cel shading in the menu turns it off)
 - A garage of 28 vehicles: supercars (track hypercar, V12 supercar, turbo berlinetta, flat-six turbo), tuners and

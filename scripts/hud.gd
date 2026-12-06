@@ -87,6 +87,13 @@ var coin_lbl: Label
 var coin_icon: CoinIcon
 var coin_plus: Label
 var tc_btn: HudButton
+var swap_btn: HudButton
+var swap_root: Control
+var swap_tiles: Array[HudButton] = []
+var swap_open := false
+var _swap_idle := 0.0
+var _swap_cache := {}       # path -> loaded vehicle scene (kept so the switch never waits on disk)
+const SWAP_MAX := 6
 var rpm_bar: RpmBar
 var _coin_target := 0
 var _coin_shown := 0.0
@@ -476,6 +483,18 @@ func _build_controls() -> void:
 	tc_btn.font = _font_caps
 	tc_btn.font_size = 30
 	_refresh_tc_btn()
+	# switch vehicle on the move: opens a strip of your vehicles, the game keeps running
+	swap_btn = button(r, true, DARK, 1, 0, -150, 764, 104, 104, "", "SWAP", toggle_swap)
+	swap_btn.font = _font_caps
+	swap_btn.font_size = 22
+	swap_root = Control.new()
+	swap_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.add_child(swap_root)
+	place(swap_root, 0.5, 0, 0, 330, 1700, 230)
+	var sl := label(swap_root, "SWITCH VEHICLE", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.7), true)
+	sl.label_settings.font = _font_caps
+	place(sl, 0.5, 1, 0, -2, 600, 30)
+	swap_root.visible = false
 	# coins (top-right, under the buttons), then the clock and places found
 	var chip := coin_chip(r, 1, 1, -18 - 135, -172, 270)
 	coin_lbl = chip[1]
@@ -892,6 +911,7 @@ func _garage_flip(d: int) -> void:
 
 
 func open_garage() -> void:
+	close_swap()
 	if menu_open or map_open:
 		close_overlays()
 	garage_open = true
@@ -1031,7 +1051,86 @@ func _travel_tap(pl: Dictionary) -> void:
 	game.travel_to(pl)
 
 
+## The SWAP strip: your other vehicles, newest first. Tapping one switches to it on the move.
+func toggle_swap() -> void:
+	if swap_open:
+		close_swap()
+		return
+	var cur := String(car.spec.get("id", ""))
+	var list: Array[Dictionary] = []
+	var seen := {}
+	for id in String(Settings.get_v("recent")).split(",", false):
+		var sp := VehicleCatalog.get_spec(id)
+		if sp.id == id and (sp.kind == "classic" or ResourceLoader.exists("res://vehicles/%s.glb" % id)) and id != cur and Wallet.owns(id) and not seen.has(id):
+			list.append(sp)
+			seen[id] = true
+	for sp in VehicleCatalog.available():
+		if list.size() >= SWAP_MAX:
+			break
+		if sp.id != cur and Wallet.owns(sp.id) and not seen.has(sp.id):
+			list.append(sp)
+			seen[sp.id] = true
+	if list.size() > SWAP_MAX:
+		list.resize(SWAP_MAX)
+	if list.is_empty():
+		show_toast("Buy another vehicle in the garage to switch on the move.", 2.6)
+		return
+	for t in swap_tiles:
+		controls.erase(t)
+		t.queue_free()
+	swap_tiles.clear()
+	var tw := 250.0
+	var th := 170.0
+	var gap := 18.0
+	for i in list.size():
+		var sp: Dictionary = list[i]
+		var x := (i - (list.size() - 1) * 0.5) * (tw + gap)
+		var b := button(swap_root, false, GLASS, 0.5, 0.5, x, -14, tw, th, "", "", func() -> void: _swap_to(sp))
+		b.pad = 0.0
+		var ip := "res://vehicles/icons/%s.png" % sp.id
+		var tex := TextureRect.new()
+		tex.texture = load(ip) if ResourceLoader.exists(ip) else _car_icon()
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(tex)
+		tex.position = Vector2(14, 6)
+		tex.size = Vector2(tw - 28, th - 50)
+		var nm := label(b, sp.name, 24, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE, true)
+		nm.position = Vector2(4, th - 46)
+		nm.size = Vector2(tw - 8, 38)
+		nm.clip_text = true
+		swap_tiles.append(b)
+		# start loading it now so the switch itself never waits on the disk
+		var mp := "res://vehicles/%s.glb" % sp.id
+		if sp.kind != "classic" and not _swap_cache.has(mp) and ResourceLoader.exists(mp):
+			ResourceLoader.load_threaded_request(mp)
+			_swap_cache[mp] = null
+	swap_open = true
+	swap_root.visible = true
+	swap_btn.accent = GOLD
+	_swap_idle = 6.0
+
+
+func close_swap() -> void:
+	swap_open = false
+	if swap_root != null:
+		swap_root.visible = false
+	if swap_btn != null:
+		swap_btn.accent = Color(0, 0, 0, 0)
+
+
+func _swap_to(sp: Dictionary) -> void:
+	var mp := "res://vehicles/%s.glb" % sp.id
+	if _swap_cache.has(mp) and _swap_cache[mp] == null:
+		_swap_cache[mp] = ResourceLoader.load_threaded_get(mp)
+	close_swap()
+	if game.morph_vehicle(sp):
+		show_toast(sp.name, 1.6)
+
+
 func open_menu() -> void:
+	close_swap()
 	menu_open = true
 	menu_root.visible = true
 	_refresh_menu()
@@ -1040,6 +1139,7 @@ func open_menu() -> void:
 
 
 func open_map() -> void:
+	close_swap()
 	map_open = true
 	map_root.visible = true
 	get_tree().paused = true
@@ -1231,6 +1331,10 @@ func _drive_input(dt: float) -> void:
 
 
 func _update_hud(dt: float) -> void:
+	if swap_open:
+		_swap_idle -= dt
+		if _swap_idle <= 0.0:
+			close_swap()
 	var metric: bool = Settings.get_v("metric")
 	var spd := car.speed_kmh() if metric else car.speed_kmh() * 0.621371
 	speed_lbl.text = str(roundi(spd))

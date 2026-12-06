@@ -44,6 +44,22 @@ func go() -> void:
 	g.hud.show_reward("+25  DRIFT", true)
 	await wait(0.3)
 	await save("drive")
+	# the SWAP strip and the mid-drive switch (only the wagon exists without the asset pack, so
+	# pretend we are in something else and switch back to the wagon)
+	var fake: Dictionary = g.car.spec.duplicate()
+	fake.id = "fake"
+	g.car.spec = fake
+	g.hud.toggle_swap()
+	await wait(0.3)
+	await save("swap")
+	g.car.linear_velocity = -g.car.global_basis.z * 22.0
+	await physics_frame
+	var v0 := g.car.linear_velocity.length()
+	g.hud._swap_to(VehicleCatalog.get_spec("classic"))
+	for k in 4:
+		await wait([0.06, 0.12, 0.14, 0.5][k])
+		await save("morph%d" % k)
+	print("morph speed before=%.1f after=%.1f id=%s" % [v0, g.car.linear_velocity.length(), g.car.spec.id])
 	g.car.throttle_in = 0.0
 	g.hud.open_menu()
 	await wait(0.6)
