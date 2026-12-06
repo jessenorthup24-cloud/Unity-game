@@ -1,12 +1,36 @@
 class_name Hud
 extends CanvasLayer
 ## Touch HUD: steering buttons (or tilt), gas/brake/drift pedals, horn, camera, lights, time, menu,
-## rotating minimap, speedometer, island map with fast travel, toasts and the discovery banner.
-## Layout numbers are in a 1920x1080 reference (x from the anchor, y up), like the Unity version.
+## rotating minimap, speedometer, coin counter, island map with fast travel, garage, toasts and
+## the discovery banner. Layout numbers are in a 1920x1080 reference (x from the anchor, y up).
+## Look: dark glass panels with a thin light edge, soft drop shadow and a sheen on the top half;
+## each pedal has its own accent color on the edge and label, and lights up while held.
 
 const MINI_SPAN := 380.0   # world meters within pin range
 const DISC_SPAN := 268.0   # world meters across the visible minimap disc
-const DARK := Color(0.05, 0.07, 0.1, 0.42)
+const DARK := Color(0.06, 0.08, 0.12, 0.5)
+const GLASS := Color(0.06, 0.08, 0.12, 0.62)
+const EDGE := Color(1, 1, 1, 0.16)
+const GOLD := Color(1.0, 0.8, 0.3)
+const ORANGE := Color(1.0, 0.6, 0.22)
+const C_GAS := Color(0.32, 0.88, 0.5)
+const C_BRAKE := Color(1.0, 0.38, 0.33)
+const C_DRIFT := Color(1.0, 0.72, 0.24)
+const C_TC := Color(0.38, 0.76, 1.0)
+const SENS := [1.5, 2.3, 3.1, 4.0]            # tilt sensitivity: Low, Medium, High, Max
+const SENS_NAMES := ["Low", "Medium", "High", "Max"]
+const HORIZON := [0.0, 0.5, 1.0]             # how much the camera rolls with the phone
+const HORIZON_NAMES := ["Off", "Half", "Full"]
+## Settings tiles in the pause menu: key, title. Booleans get a switch, the rest a value pill.
+const MENU_SETTINGS := [
+	["toon", "Cel shading"], ["weather", "Changing weather"],
+	["tc", "Traction control"], ["tilt", "Tilt steering"],
+	["tilt_sens", "Tilt sensitivity"], ["horizon", "Horizon tilt"],
+	["hq", "High graphics"], ["metric", "Units"],
+	["dayspeed", "Day cycle"], ["sound", "Sound"],
+	["haptics", "Vibration"], ["safe", "Safe mode"],
+]
+const BOOL_KEYS := ["toon", "weather", "tc", "tilt", "hq", "sound", "haptics", "safe"]
 
 var game: Game
 var car: Car
@@ -28,7 +52,6 @@ var tc_lbl: Label          # dash lamp: flashes "TC" while traction control work
 var clock_lbl: Label
 var found_lbl: Label
 var area_lbl: Label
-var rpm_bar: ColorRect
 var mini_mat: ShaderMaterial
 var mini_root: Control
 var north_lbl: Label
@@ -45,6 +68,7 @@ var big_map: TextureRect
 var big_arrow: TextureRect
 var big_pins: Array = []   # [place, icon, label]
 var menu_rows := {}
+var menu_tiles := {}       # key -> [tile button, value label, switch]
 var menu_open := false
 var map_open := false
 var garage_open := false
@@ -60,7 +84,16 @@ var garage_prices := {}    # id -> Label
 var _buy_id := ""
 var _buy_time := 0.0
 var coin_lbl: Label
-var coin_dot: Panel
+var coin_icon: CoinIcon
+var coin_plus: Label
+var tc_btn: HudButton
+var rpm_bar: RpmBar
+var _coin_target := 0
+var _coin_shown := 0.0
+var _plus_amt := 0
+var _plus_time := 0.0
+var _font_title: FontVariation
+var _font_caps: FontVariation
 var reward_lbl: Label
 var trick_lbl: Label
 var _coin_pulse := 0.0
@@ -77,15 +110,19 @@ var _map_tex: Texture2D
 
 class HudButton:
 	extends Control
-	var base_col := Color.WHITE
+	var base_col := Color.WHITE          # glass fill
+	var accent := Color(0, 0, 0, 0)      # edge and label color; clear = neutral light edge
+	var text_col := Color(1, 1, 1, 0.95)
 	var circle := true
 	var icon: Texture2D
 	var text := ""
+	var sub := ""                        # small second line (ON / OFF)
 	var font: Font
 	var font_size := 28
 	var pad := 0.15
 	var overlay := false
 	var no_tint := false
+	var flat := false                    # no shadow or sheen
 	var held := false
 	var pulse := 0.0
 	var tap: Callable
@@ -94,6 +131,7 @@ class HudButton:
 			icon_col = v
 			queue_redraw()
 	var _sb := StyleBoxFlat.new()
+	var _sheen := StyleBoxFlat.new()
 	var _drawn := -1.0
 	var _text_drawn := ""
 
@@ -101,6 +139,8 @@ class HudButton:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pivot_offset = size * 0.5
 		resized.connect(func() -> void: pivot_offset = size * 0.5)
+		_sb.anti_aliasing = true
+		_sheen.anti_aliasing = true
 
 	func contains(p: Vector2) -> bool:
 		if not is_visible_in_tree():
@@ -114,29 +154,116 @@ class HudButton:
 		pulse = move_toward(pulse, 0.0, dt * 4.0)
 		scale = Vector2.ONE * (0.94 if held else 1.0)
 		var k := 1.0 if held else pulse
-		if k != _drawn or text != _text_drawn:
+		if k != _drawn or text + sub != _text_drawn:
 			_drawn = k
-			_text_drawn = text
+			_text_drawn = text + sub
 			queue_redraw()
 
 	func _draw() -> void:
-		var k := 1.0 if held else pulse
-		var c := base_col
-		if not no_tint:
-			c = base_col.lerp(Color(base_col.r + 0.25, base_col.g + 0.25, base_col.b + 0.25, minf(1.0, base_col.a + 0.35)), k)
-		if c.a > 0.0:
-			_sb.bg_color = c
-			_sb.set_corner_radius_all(int(minf(size.x, size.y) * (0.5 if circle else 0.18)))
-			_sb.anti_aliasing = true
+		var k := 0.0 if no_tint else (1.0 if held else pulse)
+		var has_acc := accent.a > 0.0
+		var acc := accent if has_acc else Color(1, 1, 1)
+		var r := minf(size.x, size.y) * (0.5 if circle else 0.2)
+		if base_col.a > 0.0:
+			_sb.bg_color = base_col.lerp(Color(acc.r, acc.g, acc.b, maxf(base_col.a, 0.62)), k * 0.6)
+			_sb.set_corner_radius_all(int(r))
+			var edge := Color(acc.r, acc.g, acc.b, 0.85) if has_acc else Hud.EDGE
+			_sb.border_color = edge.lerp(Color(acc.r, acc.g, acc.b, 1.0), k)
+			_sb.set_border_width_all(3 if minf(size.x, size.y) > 90.0 else 2)
+			_sb.shadow_color = Color(0, 0, 0, 0.0 if flat else 0.3)
+			_sb.shadow_size = 0 if flat else 12
+			_sb.shadow_offset = Vector2(0, 5)
 			draw_style_box(_sb, Rect2(Vector2.ZERO, size))
+			if not flat:
+				# glass sheen across the top half
+				var ri := int(maxf(r - 3.0, 0.0))
+				_sheen.bg_color = Color(1, 1, 1, 0.07 + 0.06 * k)
+				_sheen.corner_radius_top_left = ri
+				_sheen.corner_radius_top_right = ri
+				_sheen.corner_radius_bottom_left = 0
+				_sheen.corner_radius_bottom_right = 0
+				draw_style_box(_sheen, Rect2(Vector2(3, 3), Vector2(size.x - 6.0, size.y * 0.47 - 3.0)))
 		var has_label := text != ""
 		if icon != null:
-			var s := minf(size.x, size.y) * (0.42 if has_label else 0.58)
+			var s := minf(size.x, size.y) * (0.42 if has_label else 0.56)
 			var ctr := size * 0.5 - Vector2(0, size.y * 0.12 if has_label else 0.0)
 			draw_texture_rect(icon, Rect2(ctr - Vector2(s, s) * 0.5, Vector2(s, s)), false, icon_col)
 		if has_label and font != null:
+			var tc := text_col
+			if has_acc:
+				tc = acc.lerp(Color.WHITE, 0.35 + 0.65 * k)
 			var y := size.y * 0.5 + (size.y * 0.25 if icon != null else 0.0) + font_size * 0.35
-			draw_string(font, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, font_size, Color(1, 1, 1, 0.95))
+			if sub != "":
+				y -= font_size * 0.32
+			draw_string(font, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, font_size, tc)
+			if sub != "":
+				var fs := int(font_size * 0.6)
+				draw_string(font, Vector2(0, y + fs * 1.25), sub, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, Color(tc.r, tc.g, tc.b, 0.75))
+
+
+## A gold coin, drawn: rim, face, inner ring and a glint.
+class CoinIcon:
+	extends Control
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pivot_offset = size * 0.5
+		resized.connect(func() -> void: pivot_offset = size * 0.5)
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5
+		draw_circle(c + Vector2(0, r * 0.1), r, Color(0.2, 0.1, 0.0, 0.45), true, -1.0, true)
+		draw_circle(c, r, Color(0.78, 0.48, 0.06), true, -1.0, true)
+		draw_circle(c, r * 0.84, Color(1.0, 0.79, 0.22), true, -1.0, true)
+		draw_arc(c, r * 0.58, 0.0, TAU, 40, Color(0.88, 0.58, 0.1), maxf(2.0, r * 0.1), true)
+		draw_circle(c + Vector2(-r * 0.34, -r * 0.36), r * 0.15, Color(1.0, 0.98, 0.86, 0.9), true, -1.0, true)
+
+
+## Segmented tachometer strip: white, then amber, then red near the limiter.
+class RpmBar:
+	extends Control
+	var value := 0.0:
+		set(v):
+			if absf(v - value) > 0.01:
+				value = v
+				queue_redraw()
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var n := 22
+		var gap := 3.0
+		var w := (size.x - gap * (n - 1)) / n
+		for i in n:
+			var t := (i + 0.5) / n
+			var col := Color(1, 1, 1) if t < 0.62 else (Color(1.0, 0.72, 0.25) if t < 0.86 else Color(1.0, 0.33, 0.28))
+			col.a = 0.95 if t <= value else 0.13
+			draw_rect(Rect2(i * (w + gap), 0, w, size.y), col)
+
+
+## On / off switch in the settings tiles.
+class Switch:
+	extends Control
+	var on := false:
+		set(v):
+			on = v
+			queue_redraw()
+	var _sb := StyleBoxFlat.new()
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_sb.anti_aliasing = true
+
+	func _draw() -> void:
+		var h := size.y
+		_sb.bg_color = Hud.ORANGE if on else Color(1, 1, 1, 0.16)
+		_sb.set_corner_radius_all(int(h * 0.5))
+		draw_style_box(_sb, Rect2(Vector2.ZERO, size))
+		var kx := size.x - h * 0.5 if on else h * 0.5
+		draw_circle(Vector2(kx, h * 0.5 + 1.5), h * 0.38, Color(0, 0, 0, 0.25), true, -1.0, true)
+		draw_circle(Vector2(kx, h * 0.5), h * 0.38, Color.WHITE, true, -1.0, true)
 
 
 # ------------------------------------------------------------------------------ helpers
@@ -183,15 +310,51 @@ func label(parent: Control, text: String, size: int, align: HorizontalAlignment,
 	return l
 
 
-func panel(parent: Control, col: Color, radius: int) -> Panel:
-	var p := Panel.new()
+## Dark glass with a thin light edge and a soft shadow.
+static func glass(col: Color, radius: int, edge := EDGE, shadow := true) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = col
 	sb.set_corner_radius_all(radius)
-	p.add_theme_stylebox_override("panel", sb)
+	sb.border_color = edge
+	sb.set_border_width_all(2 if edge.a > 0.0 else 0)
+	sb.anti_aliasing = true
+	if shadow:
+		sb.shadow_color = Color(0, 0, 0, 0.3)
+		sb.shadow_size = 16
+		sb.shadow_offset = Vector2(0, 6)
+	return sb
+
+
+func panel(parent: Control, col: Color, radius: int, edge := EDGE, shadow := true) -> Panel:
+	var p := Panel.new()
+	p.add_theme_stylebox_override("panel", glass(col, radius, edge, shadow))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(p)
 	return p
+
+
+## 1240 -> "1,240"
+static func fmt(n: int) -> String:
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out
+
+
+## A glass pill with a coin and a number. Returns [pill, number label, coin].
+func coin_chip(parent: Control, ax: float, ay: float, px: float, py: float, w: float) -> Array:
+	var pill := panel(parent, GLASS, 32, Color(1.0, 0.8, 0.3, 0.38))
+	place(pill, ax, ay, px, py, w, 64)
+	var ci := CoinIcon.new()
+	pill.add_child(ci)
+	ci.position = Vector2(12, 10)
+	ci.size = Vector2(44, 44)
+	var l := label(pill, "0", 38, HORIZONTAL_ALIGNMENT_RIGHT, Color(1.0, 0.94, 0.78), true)
+	l.position = Vector2(60, 4)
+	l.size = Vector2(w - 84, 56)
+	return [pill, l, ci]
 
 
 func button(parent: Control, circle: bool, col: Color, ax: float, ay: float, px: float, py: float, w: float, h: float, ic: String, text: String, tap: Callable, overlay := false) -> HudButton:
@@ -217,8 +380,13 @@ func setup(g: Game) -> void:
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_font_bold = FontVariation.new()
-	_font_bold.base_font = ThemeDB.fallback_font
-	_font_bold.variation_embolden = 0.9
+	_font_bold.base_font = load("res://fonts/Outfit-Bold.ttf")
+	_font_title = FontVariation.new()
+	_font_title.base_font = _font_bold.base_font
+	_font_title.spacing_glyph = 8
+	_font_caps = FontVariation.new()
+	_font_caps.base_font = _font_bold.base_font
+	_font_caps.spacing_glyph = 3
 	_map_tex = load("res://world/map.res")
 	var root := Control.new()
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -270,10 +438,16 @@ func _build_controls() -> void:
 	steer_r = button(r, true, DARK, 0, 0, 440, 190, 250, 250, "right", "", Callable())
 	steer_l.pad = 0.3
 	steer_r.pad = 0.3
-	# pedals (bottom-right)
-	gas = button(r, false, Color(0.18, 0.62, 0.32, 0.55), 1, 0, -150, 230, 210, 340, "arrow", "GAS", Callable())
-	brake = button(r, false, Color(0.72, 0.2, 0.18, 0.5), 1, 0, -390, 170, 210, 220, "", "BRAKE", Callable())
-	drift = button(r, true, Color(0.95, 0.62, 0.15, 0.5), 1, 0, -390, 400, 170, 170, "", "DRIFT", Callable())
+	# pedals (bottom-right): dark glass, each with its own accent
+	gas = button(r, false, DARK, 1, 0, -150, 230, 210, 340, "arrow", "GAS", Callable())
+	gas.accent = C_GAS
+	brake = button(r, false, DARK, 1, 0, -390, 170, 210, 220, "", "BRAKE", Callable())
+	brake.accent = C_BRAKE
+	drift = button(r, true, DARK, 1, 0, -390, 400, 170, 170, "", "DRIFT", Callable())
+	drift.accent = C_DRIFT
+	for b in [gas, brake, drift]:
+		b.font = _font_caps
+		b.base_col = DARK.lerp(Color(b.accent.r, b.accent.g, b.accent.b, DARK.a), 0.14)
 	gas.pad = 0.2
 	brake.pad = 0.2
 	drift.pad = 0.1
@@ -297,20 +471,27 @@ func _build_controls() -> void:
 	button(r, true, DARK, 1, 0, -150, 480, 110, 110, "horn", "", func() -> void:
 		game.audio.horn()
 		game.ambient.startle(car.global_position, 70.0))
-	clock_lbl = label(r, "", 28, HORIZONTAL_ALIGNMENT_RIGHT, Color(1, 1, 1, 0.9))
-	place(clock_lbl, 1, 1, -240, -150, 420, 40)
-	found_lbl = label(r, "", 26, HORIZONTAL_ALIGNMENT_RIGHT, Color(1.0, 0.86, 0.55, 0.95))
-	place(found_lbl, 1, 1, -240, -188, 420, 40)
-	# coins (top-right, under the places count)
-	coin_lbl = label(r, "0", 40, HORIZONTAL_ALIGNMENT_RIGHT, Color(1.0, 0.84, 0.3), true)
-	place(coin_lbl, 1, 1, -100, -236, 300, 52)
-	coin_dot = panel(r, Color(1.0, 0.76, 0.16), 17)
-	(coin_dot.get_theme_stylebox("panel") as StyleBoxFlat).border_color = Color(0.55, 0.33, 0.05)
-	(coin_dot.get_theme_stylebox("panel") as StyleBoxFlat).set_border_width_all(4)
-	place(coin_dot, 1, 1, -32, -236, 34, 34)
+	# traction control, one tap on and off
+	tc_btn = button(r, true, DARK, 1, 0, -150, 622, 104, 104, "", "TC", _toggle_tc)
+	tc_btn.font = _font_caps
+	tc_btn.font_size = 30
+	_refresh_tc_btn()
+	# coins (top-right, under the buttons), then the clock and places found
+	var chip := coin_chip(r, 1, 1, -18 - 135, -172, 270)
+	coin_lbl = chip[1]
+	coin_icon = chip[2]
+	coin_plus = label(r, "", 34, HORIZONTAL_ALIGNMENT_RIGHT, GOLD, true)
+	coin_plus.label_settings.outline_size = 8
+	coin_plus.label_settings.outline_color = Color(0.12, 0.07, 0.0, 0.85)
+	place(coin_plus, 1, 1, -310 - 80, -172, 160, 50)
+	coin_plus.modulate.a = 0.0
+	clock_lbl = label(r, "", 27, HORIZONTAL_ALIGNMENT_RIGHT, Color(1, 1, 1, 0.92))
+	place(clock_lbl, 1, 1, -18 - 230, -232, 460, 38)
+	found_lbl = label(r, "", 24, HORIZONTAL_ALIGNMENT_RIGHT, Color(1.0, 0.86, 0.58, 0.95))
+	place(found_lbl, 1, 1, -18 - 230, -266, 460, 34)
 	# trick rewards (upper middle)
-	reward_lbl = label(r, "", 54, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.84, 0.3), true)
-	reward_lbl.label_settings.outline_size = 10
+	reward_lbl = label(r, "", 56, HORIZONTAL_ALIGNMENT_CENTER, GOLD, true)
+	reward_lbl.label_settings.outline_size = 12
 	reward_lbl.label_settings.outline_color = Color(0.1, 0.06, 0.02, 0.9)
 	place(reward_lbl, 0.5, 0.5, 0, 300, 900, 80)
 	reward_lbl.modulate.a = 0.0
@@ -324,7 +505,7 @@ func _build_controls() -> void:
 	mini_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	r.add_child(mini_root)
 	place(mini_root, 0, 1, 175, -175, 300, 300)
-	var bg := panel(mini_root, Color(0.05, 0.07, 0.1, 0.55), 150)
+	var bg := panel(mini_root, Color(0.05, 0.07, 0.1, 0.6), 150, Color(1, 1, 1, 0.22))
 	stretch(bg)
 	var map := ColorRect.new()
 	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -345,7 +526,7 @@ func _build_controls() -> void:
 		mini_pins.append(pin)
 	var ring := TextureRect.new()
 	ring.texture = icon("ring")
-	ring.modulate = Color(1, 1, 1, 0.65)
+	ring.modulate = Color(1, 1, 1, 0.5)
 	ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mini_root.add_child(ring)
@@ -357,58 +538,67 @@ func _build_controls() -> void:
 	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mini_root.add_child(arrow)
 	place(arrow, 0.5, 0.5, 0, 0, 34, 34)
-	north_lbl = label(mini_root, "N", 30, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE, true)
+	north_lbl = label(mini_root, "N", 28, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE, true)
 	north_lbl.size = Vector2(40, 40)
 	button(r, true, DARK, 0, 1, 345, -300, 84, 84, "map", "", open_map)
-	area_lbl = label(r, "", 28, HORIZONTAL_ALIGNMENT_LEFT, Color(1, 1, 1, 0.92))
+	area_lbl = label(r, "", 28, HORIZONTAL_ALIGNMENT_LEFT, Color(1, 1, 1, 0.92), true)
 	place(area_lbl, 0, 1, 255, -355, 480, 40)
 	# speedometer (bottom-center)
-	var sp := panel(r, Color(0.05, 0.07, 0.1, 0.45), 28)
-	place(sp, 0.5, 0, 0, 95, 300, 150)
-	speed_lbl = label(sp, "0", 84, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE, true)
-	place(speed_lbl, 0.5, 0.5, -20, 12, 220, 100)
-	unit_lbl = label(sp, "MPH", 24, HORIZONTAL_ALIGNMENT_LEFT, Color(1, 1, 1, 0.7))
-	place(unit_lbl, 0.5, 0.5, 110, 0, 80, 30)
-	gear_lbl = label(sp, "1", 30, HORIZONTAL_ALIGNMENT_LEFT, Color(1.0, 0.8, 0.4), true)
-	place(gear_lbl, 0.5, 0.5, 110, 36, 80, 36)
+	var sp := panel(r, GLASS, 30)
+	place(sp, 0.5, 0, 0, 96, 360, 150)
+	speed_lbl = label(sp, "0", 86, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE, true)
+	place(speed_lbl, 0.5, 0.5, -22, 14, 220, 100)
+	unit_lbl = label(sp, "MPH", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.6), true, false)
+	unit_lbl.label_settings.font = _font_caps
+	place(unit_lbl, 0.5, 0.5, 118, -20, 80, 30)
+	var gear_box := panel(sp, Color(1, 1, 1, 0.06), 12, Color(1.0, 0.6, 0.22, 0.75), false)
+	place(gear_box, 0.5, 0.5, 118, 26, 48, 48)
+	gear_lbl = label(gear_box, "1", 30, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.78, 0.45), true, false)
+	stretch(gear_lbl)
 	tc_lbl = label(sp, "TC", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.72, 0.2), true)
-	place(tc_lbl, 0.5, 0.5, -112, 36, 64, 50)
+	place(tc_lbl, 0.5, 0.5, -134, 26, 64, 50)
 	tc_lbl.visible = false
-	var track := ColorRect.new()
-	track.color = Color(1, 1, 1, 0.12)
-	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sp.add_child(track)
-	place(track, 0.5, 0.5, 0, -52, 240, 12)
-	rpm_bar = ColorRect.new()
-	rpm_bar.color = Color(1.0, 0.6, 0.25, 0.9)
-	rpm_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	track.add_child(rpm_bar)
-	rpm_bar.size = Vector2(0, 12)
+	rpm_bar = RpmBar.new()
+	sp.add_child(rpm_bar)
+	place(rpm_bar, 0.5, 0.5, 0, -52, 300, 10)
 	# reset (shows when stuck)
-	reset_btn = button(r, false, Color(0.95, 0.5, 0.15, 0.85), 0.5, 0.5, 0, -60, 330, 110, "reset", "FLIP BACK", func() -> void: game.flip_upright())
+	reset_btn = button(r, false, Color(0.95, 0.5, 0.15, 0.88), 0.5, 0.5, 0, -60, 330, 110, "reset", "FLIP BACK", func() -> void: game.flip_upright())
 	reset_btn.visible = false
 	# repair (shows when the vehicle can't really drive any more)
-	repair_btn = button(r, false, Color(0.25, 0.62, 0.95, 0.85), 0.5, 0.5, 0, 70, 330, 110, "reset", "REPAIR", func() -> void: game.repair_vehicle())
+	repair_btn = button(r, false, Color(0.25, 0.62, 0.95, 0.88), 0.5, 0.5, 0, 70, 330, 110, "reset", "REPAIR", func() -> void: game.repair_vehicle())
 	repair_btn.visible = false
+
+
+func _toggle_tc() -> void:
+	_toggle("tc")
+	show_toast("Traction control on" if Settings.get_v("tc") else "Traction control off: powerslides are yours", 1.8)
+
+
+func _refresh_tc_btn() -> void:
+	if tc_btn == null:
+		return
+	var on: bool = Settings.get_v("tc")
+	tc_btn.accent = C_TC if on else Color(0.62, 0.66, 0.72)
+	tc_btn.sub = "ON" if on else "OFF"
+	tc_btn.queue_redraw()
 
 
 func _build_toasts() -> void:
 	toast_panel = PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.07, 0.1, 0.6)
-	sb.set_corner_radius_all(20)
-	sb.content_margin_left = 30
-	sb.content_margin_right = 30
+	var sb := glass(GLASS, 35)
+	sb.content_margin_left = 34
+	sb.content_margin_right = 34
 	toast_panel.add_theme_stylebox_override("panel", sb)
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	safe.add_child(toast_panel)
 	place(toast_panel, 0.5, 1, 0, -70, 760, 70)
 	toast_lbl = label(toast_panel, "", 30, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE)
 	toast_panel.modulate.a = 0.0
-	disc_panel = panel(safe, Color(0.08, 0.1, 0.14, 0.82), 30)
+	disc_panel = panel(safe, Color(0.07, 0.09, 0.13, 0.86), 32, Color(1.0, 0.72, 0.35, 0.4))
 	place(disc_panel, 0.5, 1, 0, -235, 880, 220)
 	disc_panel.modulate.a = 0.0
-	var dk := label(disc_panel, "NEW PLACE DISCOVERED", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.78, 0.4), true)
+	var dk := label(disc_panel, "NEW PLACE DISCOVERED", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.72, 0.35), true, false)
+	dk.label_settings.font = _font_title
 	place(dk, 0.5, 1, 0, -32, 860, 40)
 	disc_title = label(disc_panel, "", 60, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE, true)
 	place(disc_title, 0.5, 1, 0, -90, 860, 74)
@@ -419,34 +609,67 @@ func _build_toasts() -> void:
 
 
 func _menu_row(parent: Control, y: float, key: String, tap: Callable) -> void:
-	var b := button(parent, false, Color(1, 1, 1, 0.12), 0.5, 1, 0, y, 620, 78, "", key, tap, true)
-	b.font_size = 30
+	var b := button(parent, false, Color(1, 1, 1, 0.06), 0.5, 1, 0, y, 540, 68, "", key, tap, true)
+	b.font_size = 27
+	b.flat = true
 	menu_rows[key] = b
+
+
+func _menu_tile(parent: Control, x: float, y: float, key: String, title: String) -> void:
+	var b := button(parent, false, Color(1, 1, 1, 0.06), 0.5, 1, x, y, 420, 82, "", "", func() -> void: _toggle(key), true)
+	b.flat = true
+	b.pad = 0.03
+	var t := label(b, title, 26, HORIZONTAL_ALIGNMENT_LEFT, Color(1, 1, 1, 0.92), true, false)
+	t.position = Vector2(26, 0)
+	t.size = Vector2(250, 82)
+	var val: Label = null
+	var sw: Switch = null
+	if BOOL_KEYS.has(key):
+		sw = Switch.new()
+		b.add_child(sw)
+		sw.position = Vector2(420 - 26 - 70, 23)
+		sw.size = Vector2(70, 36)
+	else:
+		var pill := panel(b, Color(1, 1, 1, 0.08), 18, Color(0, 0, 0, 0), false)
+		pill.position = Vector2(420 - 22 - 170, 21)
+		pill.size = Vector2(170, 40)
+		val = label(pill, "", 23, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.72, 0.38), true, false)
+		stretch(val)
+	menu_tiles[key] = [b, val, sw]
 
 
 func _build_menu(root: Control) -> void:
 	menu_root = ColorRect.new()
-	(menu_root as ColorRect).color = Color(0.03, 0.05, 0.08, 0.82)
+	(menu_root as ColorRect).color = Color(0.02, 0.03, 0.05, 0.62)
 	menu_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(menu_root)
 	stretch(menu_root)
-	var p := Control.new()
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	menu_root.add_child(p)
-	place(p, 0.5, 0.5, 0, 0, 1400, 1000)
-	var title := label(p, "BACKROADS", 70, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.85, 0.6), true)
-	place(title, 0.5, 1, 0, -40, 1200, 90)
+	var p := panel(menu_root, Color(0.07, 0.09, 0.13, 0.93), 40)
+	place(p, 0.5, 0.5, 0, 0, 1620, 900)
+	var title := label(p, "BACKROADS", 58, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.72, 0.38), true, false)
+	title.label_settings.font = _font_title
+	place(title, 0.5, 1, 0, -72, 1200, 80)
+	var paused := label(p, "PAUSED", 20, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.45), true, false)
+	paused.label_settings.font = _font_title
+	place(paused, 0.5, 1, 0, -120, 400, 30)
+	var lx := -480.0
+	var gx := 135.0
+	var h1 := label(p, "DRIVE", 20, HORIZONTAL_ALIGNMENT_LEFT, Color(1, 1, 1, 0.45), true, false)
+	h1.label_settings.font = _font_title
+	place(h1, 0.5, 1, lx, -178, 540, 30)
+	var h2 := label(p, "SETTINGS", 20, HORIZONTAL_ALIGNMENT_LEFT, Color(1, 1, 1, 0.45), true, false)
+	h2.label_settings.font = _font_title
+	place(h2, 0.5, 1, gx + 217, -178, 854, 30)
 	var left := Control.new()
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(left)
-	place(left, 0.5, 1, -340, -500, 640, 1000)
-	var right := Control.new()
-	right.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_child(right)
-	place(right, 0.5, 1, 340, -500, 640, 1000)
-	var y := -140.0
-	var step := 92.0
+	place(left, 0.5, 1, lx, -500, 540, 1000)
+	var y := -230.0
+	var step := 74.0
 	_menu_row(left, y, "Resume driving", close_overlays)
+	var resume: HudButton = menu_rows["Resume driving"]
+	resume.base_col = Color(1.0, 0.58, 0.2, 0.95)
+	resume.flat = false
 	y -= step
 	_menu_row(left, y, "Back on the road", func() -> void:
 		close_overlays()
@@ -469,17 +692,16 @@ func _build_menu(root: Control) -> void:
 	_menu_row(left, y, "Skip to night", func() -> void: game.sky.set_time(22.5))
 	y -= step
 	_menu_row(left, y, "Skip to morning", func() -> void: game.sky.set_time(7.2))
-	y = -130.0
-	for key in ["toon", "weather", "tc", "tilt", "metric", "hq", "dayspeed", "sound", "haptics", "safe"]:
-		var k: String = key
-		_menu_row(right, y, k, func() -> void: _toggle(k))
-		y -= 78.0
-	var hint := label(p, "Find every place on the island. Hold DRIFT to slide; turn traction control off for powerslides.", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.6))
+	for i in MENU_SETTINGS.size():
+		var col := i % 2
+		var row := i / 2
+		_menu_tile(p, gx + col * 434.0, -233.0 - row * 94.0, MENU_SETTINGS[i][0], MENU_SETTINGS[i][1])
+	var hint := label(p, "Find every place on the island. Hold DRIFT to slide; turn traction control off for powerslides.", 24, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.5), false, false)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	place(hint, 0.5, 0, 0, 90, 1300, 70)
-	var ver := label(p, "", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.4))
+	place(hint, 0.5, 0, 0, 66, 1400, 40)
+	var ver := label(p, "", 20, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.3), false, false)
 	ver.name = "Version"
-	place(ver, 0.5, 0, 0, 40, 600, 40)
+	place(ver, 0.5, 0, 0, 30, 600, 30)
 	menu_root.visible = false
 	_refresh_menu()
 
@@ -488,12 +710,17 @@ func _toggle(key: String) -> void:
 	match key:
 		"dayspeed":
 			Settings.set_v(key, (int(Settings.get_v(key)) + 1) % 3)
+		"tilt_sens":
+			Settings.set_v(key, (int(Settings.get_v(key)) + 1) % SENS.size())
+		"horizon":
+			Settings.set_v(key, (int(Settings.get_v(key)) + 1) % HORIZON.size())
 		_:
 			Settings.set_v(key, not Settings.get_v(key))
 	if key == "hq" or key == "safe":
 		game.apply_quality()
 	if key == "tc":
 		car.traction_control = Settings.get_v("tc")
+		_refresh_tc_btn()
 	if key == "toon":
 		Toon.apply()
 	if key == "haptics" and Settings.get_v("haptics"):
@@ -502,24 +729,25 @@ func _toggle(key: String) -> void:
 
 
 func _refresh_menu() -> void:
-	var t := {
-		"toon": "Cel shading: " + ("On" if Settings.get_v("toon") else "Off"),
-		"weather": "Weather: " + ("Changing" if Settings.get_v("weather") else "Always clear"),
-		"tc": "Traction control: " + ("On" if Settings.get_v("tc") else "Off"),
-		"tilt": "Steering: " + ("Tilt phone" if Settings.get_v("tilt") else "Buttons"),
-		"metric": "Units: " + ("km/h" if Settings.get_v("metric") else "mph"),
-		"hq": "Graphics: " + ("High" if Settings.get_v("hq") else "Battery saver"),
-		"dayspeed": "Day cycle: " + ["Frozen", "Relaxed (18 min)", "Fast (6 min)"][int(Settings.get_v("dayspeed"))],
-		"sound": "Sound: " + ("On" if Settings.get_v("sound") else "Off"),
-		"haptics": "Vibration: " + ("On" if Settings.get_v("haptics") else "Off"),
-		"safe": "Safe mode: " + ("On" if Settings.get_v("safe") else "Off"),
+	var vals := {
+		"metric": "km/h" if Settings.get_v("metric") else "mph",
+		"dayspeed": ["Frozen", "18 min", "6 min"][int(Settings.get_v("dayspeed"))],
+		"tilt_sens": SENS_NAMES[clampi(int(Settings.get_v("tilt_sens")), 0, SENS.size() - 1)],
+		"horizon": HORIZON_NAMES[clampi(int(Settings.get_v("horizon")), 0, HORIZON.size() - 1)],
 	}
-	t["garage"] = "Garage: " + str(car.spec.get("name", "Wagon"))
-	for k in t:
-		menu_rows[k].text = t[k]
 	var tilt: bool = Settings.get_v("tilt")
+	for k in menu_tiles:
+		var t: Array = menu_tiles[k]
+		if t[2] != null:
+			(t[2] as Switch).on = bool(Settings.get_v(k))
+		else:
+			(t[1] as Label).text = vals[k]
+		# tilt options only matter with tilt steering on
+		(t[0] as HudButton).modulate.a = 0.45 if (k == "tilt_sens" or k == "horizon") and not tilt else 1.0
+	menu_rows["garage"].text = "Garage: " + str(car.spec.get("name", "Wagon"))
 	steer_l.visible = not tilt
 	steer_r.visible = not tilt
+	_refresh_tc_btn()
 	var ver := menu_root.find_child("Version", true, false) as Label
 	var up := get_node_or_null("/root/Updater")
 	if ver != null and up != null:
@@ -571,10 +799,15 @@ func _build_map(root: Control) -> void:
 	big_arrow.size = Vector2(40, 40)
 	big_arrow.pivot_offset = Vector2(20, 20)
 	big_map.add_child(big_arrow)
-	var side := label(map_root, "ISLAND MAP\n\nWhite pins: places you have found. Tap one to drive there instantly.\n\nGray pins: still undiscovered. Go find them!", 30, HORIZONTAL_ALIGNMENT_LEFT, Color.WHITE)
+	var card := panel(map_root, GLASS, 28)
+	place(card, 0.5, 0.5, 640, 250, 440, 340)
+	var head := label(card, "ISLAND MAP", 24, HORIZONTAL_ALIGNMENT_LEFT, Color(1.0, 0.72, 0.38), true, false)
+	head.label_settings.font = _font_title
+	place(head, 0, 1, 222, -44, 380, 36)
+	var side := label(card, "Gold pins: places you have found. Tap one to drive there instantly.\n\nGray pins: still undiscovered. Go find them!", 27, HORIZONTAL_ALIGNMENT_LEFT, Color(1, 1, 1, 0.85), false, false)
 	side.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	side.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	place(side, 0.5, 0.5, 640, 120, 380, 600)
+	place(side, 0, 1, 222, -198, 380, 240)
 	button(map_root, true, Color(1, 1, 1, 0.15), 1, 1, -90, -90, 110, 110, "close", "", close_overlays, true)
 	map_root.visible = false
 
@@ -585,12 +818,12 @@ func _build_garage(root: Control) -> void:
 	garage_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(garage_root)
 	stretch(garage_root)
-	var title := label(garage_root, "GARAGE", 60, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.85, 0.6), true)
+	var title := label(garage_root, "GARAGE", 56, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.72, 0.38), true, false)
+	title.label_settings.font = _font_title
 	place(title, 0.5, 1, 0, -70, 1000, 80)
-	var sub := label(garage_root, "Tap a vehicle you own to drive it. Tap a locked one twice to buy it with coins.", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.65))
+	var sub := label(garage_root, "Tap a vehicle you own to drive it. Tap a locked one twice to buy it with coins.", 25, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.6), false, false)
 	place(sub, 0.5, 1, 0, -125, 1400, 40)
-	garage_coins = label(garage_root, "", 34, HORIZONTAL_ALIGNMENT_LEFT, Color(1.0, 0.84, 0.3), true)
-	place(garage_coins, 0, 1, 260, -70, 420, 60)
+	garage_coins = coin_chip(garage_root, 0, 1, 60 + 135, -70, 270)[1]
 	var list := VehicleCatalog.available()
 	var cols := 5
 	var cw := 330.0
@@ -613,8 +846,9 @@ func _build_garage(root: Control) -> void:
 		var n_in_row := mini(cols, on_page - row * cols)
 		var x := (col - (n_in_row - 1) * 0.5) * (cw + 22.0)
 		var yy := -290.0 - row * (ch + 22.0)
-		var b := button(page, false, Color(1, 1, 1, 0.09), 0.5, 1, x, yy, cw, ch, "", "", func() -> void: _pick_vehicle(spec), true)
+		var b := button(page, false, Color(1, 1, 1, 0.07), 0.5, 1, x, yy, cw, ch, "", "", func() -> void: _pick_vehicle(spec), true)
 		b.pad = 0.0
+		b.flat = true
 		var tex := TextureRect.new()
 		var ip := "res://vehicles/icons/%s.png" % spec.id
 		if ResourceLoader.exists(ip):
@@ -672,7 +906,7 @@ func open_garage() -> void:
 
 
 func _refresh_garage() -> void:
-	garage_coins.text = "Coins: %d" % Wallet.coins()
+	garage_coins.text = fmt(Wallet.coins())
 	for id in garage_cards:
 		var sel: bool = id == car.spec.get("id", "")
 		var own := Wallet.owns(id)
@@ -684,10 +918,11 @@ func _refresh_garage() -> void:
 		elif id == _buy_id:
 			lbl.text = "TAP TO BUY"
 		else:
-			lbl.text = "%d coins" % VehicleCatalog.price(id)
+			lbl.text = "%s coins" % fmt(VehicleCatalog.price(id))
 		lbl.label_settings.font_color = Color(0.6, 1.0, 0.6) if own else (Color(1.0, 0.84, 0.3) if Wallet.coins() >= VehicleCatalog.price(id) else Color(1.0, 0.55, 0.45))
 		var b: HudButton = garage_cards[id]
-		b.base_col = Color(1.0, 0.62, 0.2, 0.42) if sel else (Color(1, 1, 1, 0.09) if own else Color(0, 0, 0, 0.35))
+		b.base_col = Color(1.0, 0.62, 0.2, 0.22) if sel else (Color(1, 1, 1, 0.07) if own else Color(0, 0, 0, 0.35))
+		b.accent = ORANGE if sel else Color(0, 0, 0, 0)
 		b.modulate = Color.WHITE if own else Color(1, 1, 1, 0.72)
 		b.queue_redraw()
 
@@ -723,9 +958,16 @@ func _pick_vehicle(spec: Dictionary) -> void:
 func set_coins(n: int, pulse: bool) -> void:
 	if coin_lbl == null:
 		return
-	coin_lbl.text = str(n)
-	if pulse:
+	if pulse and n > _coin_target:
+		_plus_amt = (_plus_amt if _plus_time > 0.0 else 0) + (n - _coin_target)
+		coin_plus.text = "+" + fmt(_plus_amt)
+		coin_plus.modulate.a = 1.0
+		_plus_time = 1.3
 		_coin_pulse = 1.0
+	_coin_target = n
+	if not pulse:
+		_coin_shown = n
+		coin_lbl.text = fmt(n)
 
 
 func show_reward(text: String, good: bool) -> void:
@@ -950,6 +1192,12 @@ func _process(dt: float) -> void:
 		car.steer_in = 0.0
 		car.handbrake_in = false
 	_update_hud(dt)
+	# horizon tilt: the camera rolls with the phone so the road stays level with the real world
+	var roll := 0.0
+	if Settings.get_v("tilt") and not (menu_open or map_open or garage_open):
+		roll = asin(_steer_tilt) * float(HORIZON[clampi(int(Settings.get_v("horizon")), 0, HORIZON.size() - 1)])
+	if game.rig != null:
+		game.rig.horizon_roll = lerpf(game.rig.horizon_roll, roll, clampf(dt * 8.0, 0.0, 1.0))
 	var d := car.damage
 	repair_btn.visible = d != null and (d.engine <= 0.0 or d.wheel_off.has(true)) and not (menu_open or map_open or garage_open)
 
@@ -965,10 +1213,12 @@ func _drive_input(dt: float) -> void:
 	car.handbrake_in = drift.held or Input.is_key_pressed(KEY_SPACE)
 	var steer := 0.0
 	if Settings.get_v("tilt"):
-		# gravity across the screen (landscape): tilting the right edge down steers right
+		# gravity across the screen (landscape, already turned to match the screen): the right
+		# edge down reads positive x, and that steers right
 		var a := Input.get_accelerometer()
-		_steer_tilt = lerpf(_steer_tilt, -a.x / 9.81, clampf(dt * 10.0, 0.0, 1.0))
-		steer = clampf(_steer_tilt * 2.3, -1.0, 1.0)
+		_steer_tilt = lerpf(_steer_tilt, clampf(a.x / 9.81, -1.0, 1.0), clampf(dt * 10.0, 0.0, 1.0))
+		var sens: float = SENS[clampi(int(Settings.get_v("tilt_sens")), 0, SENS.size() - 1)]
+		steer = clampf(_steer_tilt * sens, -1.0, 1.0)
 		if absf(steer) < 0.05:
 			steer = 0.0
 	else:
@@ -984,7 +1234,7 @@ func _update_hud(dt: float) -> void:
 	speed_lbl.text = str(roundi(spd))
 	unit_lbl.text = "KM/H" if metric else "MPH"
 	gear_lbl.text = "R" if car.reversing else ("N" if absf(car.speed) < 0.5 and car.throttle_in < 0.05 else str(car.gear))
-	rpm_bar.size = Vector2(240.0 * clampf((car.rpm - 800.0) / 6200.0, 0.0, 1.0), 12)
+	rpm_bar.value = clampf((car.rpm - 800.0) / 6200.0, 0.0, 1.0)
 	if not car.traction_control:
 		tc_lbl.text = "TC\nOFF"
 		tc_lbl.label_settings.font_size = 17
@@ -993,8 +1243,11 @@ func _update_hud(dt: float) -> void:
 		tc_lbl.text = "TC"
 		tc_lbl.label_settings.font_size = 22
 		tc_lbl.visible = car.tc_active > 0.0 and fmod(Time.get_ticks_msec() / 1000.0, 0.24) < 0.14
-	clock_lbl.text = game.sky.clock_text()
-	found_lbl.text = "Places found  %d / %d" % [game.found_count(), WorldData.places.size()]
+	var wx := ""
+	if game.weather != null:
+		wx = "   ·   " + game.weather.label()
+	clock_lbl.text = game.sky.clock_text() + wx
+	found_lbl.text = "%d / %d places found" % [game.found_count(), WorldData.places.size()]
 	_area_timer -= dt
 	if _area_timer <= 0.0:
 		_area_timer = 0.5
@@ -1038,9 +1291,17 @@ func _update_hud(dt: float) -> void:
 	toast_panel.modulate.a = move_toward(toast_panel.modulate.a, 1.0 if _toast_time > 0.0 else 0.0, dt * 4.0)
 	_disc_time -= dt
 	disc_panel.modulate.a = move_toward(disc_panel.modulate.a, 1.0 if _disc_time > 0.0 else 0.0, dt * 3.0)
-	_coin_pulse = move_toward(_coin_pulse, 0.0, dt * 4.0)
-	coin_dot.scale = Vector2.ONE * (1.0 + _coin_pulse * 0.35)
-	coin_dot.pivot_offset = coin_dot.size * 0.5
+	_coin_pulse = move_toward(_coin_pulse, 0.0, dt * 3.0)
+	coin_icon.scale = Vector2.ONE * (1.0 + sin(_coin_pulse * PI) * 0.3)
+	if absf(_coin_shown - _coin_target) > 0.01:
+		# count up to the new total
+		_coin_shown = move_toward(_coin_shown, _coin_target, maxf(30.0, absf(_coin_target - _coin_shown) * 6.0) * dt)
+		coin_lbl.text = fmt(roundi(_coin_shown))
+	_plus_time -= dt
+	coin_plus.modulate.a = clampf(_plus_time / 0.4, 0.0, 1.0)
+	var rise := (1.3 - clampf(_plus_time, 0.0, 1.3)) * 26.0
+	coin_plus.offset_top = 147.0 - rise
+	coin_plus.offset_bottom = 197.0 - rise
 	_reward_time -= dt
 	reward_lbl.pivot_offset = reward_lbl.size * 0.5
 	reward_lbl.scale = reward_lbl.scale.move_toward(Vector2.ONE, dt * 2.0)

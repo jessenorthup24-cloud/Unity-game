@@ -36,7 +36,10 @@ After that the game updates itself: every push to `main` builds a new release, a
 - Birds, gulls, deer that run from you, tumbleweeds, snow, fireflies, blowing sand and falling leaves
 - Recorded engines per vehicle (RPM layers, decel, gear shifts, pops), tire squeal, surface rolling noise, crashes,
   horns, wind; synthesized surf, birds, crickets and cave ambience
-- Touch controls or tilt steering, 4 cameras (chase, far, hood, cinematic), rotating minimap, island map with fast travel
+- Touch controls or tilt steering (with sensitivity and horizon tilt, where the camera rolls with the phone),
+  4 cameras (chase, far, hood, cinematic), rotating minimap, island map with fast travel
+- Glass-style HUD in the Outfit typeface (`fonts/`, SIL Open Font License): coin counter that counts up,
+  segmented tachometer, pedals with their own accent colors, and a settings grid with switches in the pause menu
 
 ## Controls
 | Touch | Keyboard |
@@ -44,6 +47,7 @@ After that the game updates itself: every push to `main` builds a new release, a
 | ◀ ▶ steer (or tilt, in the menu) | A/D or arrows |
 | GAS / BRAKE (hold BRAKE to reverse) | W/S |
 | DRIFT (handbrake) | Space |
+| TC turns traction control on and off (off allows powerslides) | |
 | Drag empty screen space to look around | |
 | Camera, headlights, time skip, menu, horn, map buttons | C, L, T, Esc, H, M; R = back on the road |
 | FLIP BACK / REPAIR (appear when needed; repair is also in the menu) | |

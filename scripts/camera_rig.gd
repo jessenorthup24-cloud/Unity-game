@@ -47,6 +47,7 @@ func snap() -> void:
 		_yaw_off = 0.0
 		_pitch_off = 0.0
 	_cine_valid = false
+	_roll_applied = 0.0
 	var target := car.global_position + Vector3.UP * 1.4
 	global_position = target - _heading * 7.0 + Vector3.UP * 2.4
 	look_at(target)
@@ -97,9 +98,24 @@ func _rotate_toward(look_dir: Vector3, t: float) -> void:
 	global_basis = Basis(cur.slerp(want, clampf(t, 0.0, 1.0)))
 
 
+## Roll (radians, right side down) layered on top of every camera mode, for horizon tilt.
+var horizon_roll := 0.0
+var _roll_applied := 0.0
+
+
 func _process(dt: float) -> void:
 	if car == null:
 		return
+	# take last frame's roll off so the follow logic works on the level camera, then put it back
+	if _roll_applied != 0.0:
+		global_basis = global_basis * Basis(Vector3(0, 0, 1), _roll_applied)
+	_follow(dt)
+	_roll_applied = horizon_roll
+	if _roll_applied != 0.0:
+		global_basis = global_basis * Basis(Vector3(0, 0, 1), -_roll_applied)
+
+
+func _follow(dt: float) -> void:
 	var spd := absf(car.speed)
 	var car_pos := car.global_position
 	_orbit_hold -= dt

@@ -3,10 +3,11 @@ class_name Settings
 ## Keys: tilt, metric, hq, haptics, sound, dayspeed (0 frozen, 1 relaxed, 2 fast), cam,
 ## safe (lighter graphics, no particle weather; switched on automatically after a failed launch),
 ## tc (traction and stability control), toon (cartoon look: banded light, flat shade, bold colors),
-## weather (changing weather; off keeps it clear).
+## weather (changing weather; off keeps it clear), tilt_sens (0-3, Low to Max),
+## horizon (camera roll with the phone when tilt steering: 0 off, 1 half, 2 full).
 
 const PATH := "user://settings.cfg"
-const DEFAULTS := {"tilt": false, "metric": false, "hq": true, "haptics": true, "sound": true, "dayspeed": 1, "cam": 0, "safe": false, "vehicle": "classic", "tc": true, "toon": true, "weather": true}
+const DEFAULTS := {"tilt": false, "metric": false, "hq": true, "haptics": true, "sound": true, "dayspeed": 1, "cam": 0, "safe": false, "vehicle": "classic", "tc": true, "toon": true, "weather": true, "tilt_sens": 1, "horizon": 1}
 static var _cfg: ConfigFile
 static var _last_buzz := 0.0
 
