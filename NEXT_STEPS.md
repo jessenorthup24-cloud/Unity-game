@@ -51,7 +51,7 @@ Shipped on Dec 6 (builds 17 to 29):
   (`Car.pitch_in`).
 - `Car`: `four_wd` (2WD = the vehicle's own fwd/rwd), `diff_lock` (open diff: an axle pushes no
   harder than its weaker wheel, so a lifted wheel stalls it), `park_brake` (GAS lets it off),
-  `nos_on`/`nos_left` (8 s bottle, x1.6 push, +25% top speed, refills in 45 s while off), static
+  `nos_on`/`nos_left` (5 s bottle, x1.6 push, +25% top speed, refills in 45 s while off), static
   `fuel` saved in settings (TANK_SECONDS = 600 of normal driving; empty = engine dead).
 - Cruise control lives in the HUD (it drives the throttle; BRAKE cancels).
 - `Fuel` (scripts/fuel.gd): the town gas station plus 7 roadside fuel stops it builds; stop on the

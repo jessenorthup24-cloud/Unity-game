@@ -81,7 +81,7 @@ var pitch_in := 0.0        # planes: yoke pitch, -1..1 (+ = nose up); 0 leaves i
 ## driving; flat out burns it nearly twice as fast, idling hardly at all. Empty: the engine stops.
 static var fuel := -1.0
 const TANK_SECONDS := 600.0
-const NOS_SECONDS := 8.0
+const NOS_SECONDS := 5.0
 const NOS_REFILL := 45.0
 var _trac := [0.0, 0.0, 0.0, 0.0]   # grip each wheel had last step (open differential)
 var _fuel_save := 0.0

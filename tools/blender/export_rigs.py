@@ -4,7 +4,8 @@
 # children on the axle centres. Body parts are split by loose part: a part whose middle is behind
 # the cut line goes with the trailer. The cut is chosen per truck (just behind the cab's rear
 # wheels, in the pack's own coordinates after turning the truck to face +Y) because the trailers'
-# landing legs and the cabs' mud flaps sit close together.
+# landing legs and the cabs' mud flaps sit close together. A trailer's fridge unit (a small box up
+# behind the cab) goes with the trailer too.
 # Prints the kingpin (fifth wheel) position in both frames for VehicleCatalog / Trailers.
 # Usage: python export_rigs.py -- <pack dir> <out dir> <object>:<cab id>:<trailer id>:<cut y> ...
 import bpy, bmesh, sys, os, math, mathutils
@@ -191,7 +192,12 @@ for job in args[2:]:
     cab_v, trl_v = set(), set()
     for part in parts_of(me):
         ys = [me.vertices[i].co.y for i in part]
-        (trl_v if (min(ys) + max(ys)) / 2 < cut else cab_v).update(part)
+        zs = [me.vertices[i].co.z for i in part]
+        mid = (min(ys) + max(ys)) / 2
+        # the fridge unit on a trailer's front face sits up behind the cab: a plain box (few
+        # vertices) high up, just ahead of the cut. It belongs to the trailer.
+        reefer = len(part) <= 60 and min(zs) > 1.9 and mid < cut + 3.5
+        (trl_v if mid < cut or reefer else cab_v).update(part)
 
     def keep(src, ids):
         m = src.copy()
@@ -209,7 +215,7 @@ for job in args[2:]:
     axles = sorted(set(round(wy(w), 2) for w in cab_w), reverse=True)
     rear = axles[1:] if len(axles) > 1 else axles
     ky = sum(rear) / len(rear)
-    near = [v.co.z for v in trl_me.vertices if abs(v.co.y - ky) < 0.6 and v.co.z > 0.5]
+    near = [v.co.z for v in trl_me.vertices if abs(v.co.y - ky) < 0.6 and 0.5 < v.co.z < 1.6]
     kz = min(near) if near else 1.1
     def ctr(m):
         a, b = mesh_bbox(m)

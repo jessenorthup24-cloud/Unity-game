@@ -6,8 +6,8 @@ extends Node3D
 ## Unhitching leaves the trailer standing on its legs where it is.
 
 const LIST := [
-	{"id": "trailer_box", "name": "Box trailer", "mass": 6500.0, "kingpin": [0.0, 1.01, -4.05]},
-	{"id": "trailer_curtain", "name": "Curtain trailer", "mass": 6000.0, "kingpin": [0.0, 1.01, -3.66]},
+	{"id": "trailer_box", "name": "Box trailer", "mass": 6500.0, "kingpin": [0.0, 1.01, -3.92]},
+	{"id": "trailer_curtain", "name": "Curtain trailer", "mass": 6000.0, "kingpin": [0.0, 1.01, -3.54]},
 	{"id": "trailer_logs", "name": "Log trailer", "mass": 9000.0, "kingpin": [0.0, 1.01, -3.6]},
 	{"id": "trailer_tank", "name": "Tank trailer", "mass": 7000.0, "kingpin": [0.0, 0.96, -2.36]},
 ]
