@@ -12,6 +12,7 @@ global uniform vec4 br_light_col;     // rgb = sun/moon color * intensity
 global uniform vec4 br_sky_horizon;
 global uniform vec4 br_fog;           // rgb fog color, a = max amount
 global uniform vec4 br_fog_params;    // x start, y end
+global uniform vec4 br_weather;       // x cloud, y rain, z fog, w wet ground (scripts/weather.gd)
 global uniform float br_toon;         // 1 = cartoon look, 0 = smooth low-poly
 
 // Cartoon look (setting "Cel shading"). Three things make it read as a cartoon rather than lit
@@ -28,6 +29,14 @@ float toon(float x) {
 // shadow map's own soft filtering, so shadow borders stay smooth instead of turning into stair steps.
 float toon_light(float ndl, float att) {
 	return mix(ndl * att, toon(ndl) * smoothstep(0.12, 0.88, att), br_toon);
+}
+
+// Aerial perspective: things fade gently toward the fog color with distance, starting close, so
+// hills and tree lines separate into layers instead of all reading at the same strength. (The
+// engine's own fog then closes in much further out.) Returns how much to fade.
+float haze_amount(vec3 view_pos) {
+	float d = length(view_pos);
+	return smoothstep(15.0, 480.0, d) * 0.34 * (1.0 - br_night * 0.75);
 }
 
 // Bolder colors: more saturation and a little more contrast.

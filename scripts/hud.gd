@@ -470,10 +470,10 @@ func _build_menu(root: Control) -> void:
 	y -= step
 	_menu_row(left, y, "Skip to morning", func() -> void: game.sky.set_time(7.2))
 	y = -130.0
-	for key in ["toon", "tc", "tilt", "metric", "hq", "dayspeed", "sound", "haptics", "safe"]:
+	for key in ["toon", "weather", "tc", "tilt", "metric", "hq", "dayspeed", "sound", "haptics", "safe"]:
 		var k: String = key
 		_menu_row(right, y, k, func() -> void: _toggle(k))
-		y -= 86.0
+		y -= 78.0
 	var hint := label(p, "Find every place on the island. Hold DRIFT to slide; turn traction control off for powerslides.", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.6))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	place(hint, 0.5, 0, 0, 90, 1300, 70)
@@ -504,6 +504,7 @@ func _toggle(key: String) -> void:
 func _refresh_menu() -> void:
 	var t := {
 		"toon": "Cel shading: " + ("On" if Settings.get_v("toon") else "Off"),
+		"weather": "Weather: " + ("Changing" if Settings.get_v("weather") else "Always clear"),
 		"tc": "Traction control: " + ("On" if Settings.get_v("tc") else "Off"),
 		"tilt": "Steering: " + ("Tilt phone" if Settings.get_v("tilt") else "Buttons"),
 		"metric": "Units: " + ("km/h" if Settings.get_v("metric") else "mph"),

@@ -5,6 +5,7 @@ extends Node
 var sun: DirectionalLight3D
 var env: Environment
 var car: Node3D
+var weather: Weather
 var time_of_day := 15.6
 var night := 0.0
 var sun_elevation := 0.0
@@ -109,6 +110,23 @@ func apply(dt: float) -> void:
 	top = top.lerp(Color(0.3, 0.36, 0.62), golden * 0.55)
 	hor = hor.lerp(Color(1.0, 0.58, 0.34), golden * 0.7)
 
+	# weather: clouds grey the sky and hide the sunset, rain and fog close it in
+	var wc := 0.0
+	var wr := 0.0
+	var wf := 0.0
+	var flash := 0.0
+	if weather != null:
+		wc = weather.cloud
+		wr = weather.rain
+		wf = weather.fog
+		flash = weather.flash
+	var grey_lv := lerpf(0.05, 0.62, day) * (1.0 - wr * 0.25)
+	top = top.lerp(Color(0.92, 0.95, 1.0) * grey_lv * 0.95, maxf(wc * 0.8, wf * 0.85))
+	hor = hor.lerp(Color(0.95, 0.97, 1.0) * grey_lv * 1.15, maxf(wc * 0.7, wf * 0.9))
+	golden *= 1.0 - wc * 0.75
+	top += Color(0.55, 0.6, 0.75) * flash * 0.5
+	hor += Color(0.55, 0.6, 0.75) * flash * 0.5
+
 	# regional mood: warm haze in the desert, cold white in the snow
 	var fog := hor.lerp(top, 0.12)
 	var target_region := 0.0
@@ -130,18 +148,24 @@ func apply(dt: float) -> void:
 	_gp("br_sky_top", _c4(top))
 	_gp("br_sky_horizon", _c4(hor))
 	_gp("br_sky_ground", _c4(hor.lerp(Color(0.18, 0.2, 0.22) * day + top, 0.6)))
-	_gp("br_sun_dir", Vector4(sun_dir.x, sun_dir.y, sun_dir.z, smoothstep(-0.12, 0.02, sun_dir.y)))
+	_gp("br_sun_dir", Vector4(sun_dir.x, sun_dir.y, sun_dir.z, smoothstep(-0.12, 0.02, sun_dir.y) * (1.0 - wc * 0.9)))
 	var sun_col := Color(1.0, 0.55, 0.28).lerp(Color(1.0, 0.95, 0.86), smoothstep(0.05, 0.4, sun_dir.y))
 	_gp("br_sun_color", _c4(sun_col))
-	_gp("br_moon_dir", Vector4(moon_dir.x, moon_dir.y, moon_dir.z, night_k))
+	_gp("br_moon_dir", Vector4(moon_dir.x, moon_dir.y, moon_dir.z, night_k * (1.0 - wc * 0.9)))
 	_gp("br_sunset", Vector4(1.0, 0.45, 0.22, golden * 0.9))
-	_gp("br_stars", night_k)
+	_gp("br_stars", night_k * (1.0 - wc))
 
 	var amb_sky := Color(0.1, 0.13, 0.24).lerp(Color(0.56, 0.63, 0.76), day)
 	var amb_eq := Color(0.07, 0.08, 0.14).lerp(Color(0.46, 0.48, 0.5), day)
 	var amb_ground := Color(0.04, 0.04, 0.06).lerp(Color(0.36, 0.32, 0.27), day)
 	amb_sky = amb_sky.lerp(Color(0.62, 0.5, 0.46), golden * 0.35)
 	amb_eq = amb_eq.lerp(Color(0.6, 0.44, 0.36), golden * 0.35)
+	# under cloud the light comes from the whole sky: flatter, a touch brighter fill
+	var amb_grey := Color(0.6, 0.63, 0.68) * lerpf(0.12, 1.0, day) * (1.0 - wr * 0.2)
+	amb_sky = amb_sky.lerp(amb_grey, wc * 0.6)
+	amb_eq = amb_eq.lerp(amb_grey * 0.92, wc * 0.6)
+	amb_sky += Color(0.5, 0.55, 0.7) * flash
+	amb_eq += Color(0.5, 0.55, 0.7) * flash
 	_gp("br_amb_sky", _c4(amb_sky))
 	_gp("br_amb_eq", _c4(amb_eq))
 	_gp("br_amb_ground", _c4(amb_ground))
@@ -150,6 +174,9 @@ func apply(dt: float) -> void:
 	var fe := lerpf(520.0, FOG_END, day)
 	fs = lerpf(fs, fs * 0.6, region_fog * 0.5)
 	fe = lerpf(fe, fe * 0.8, region_fog * 0.5)
+	fs *= 1.0 - clampf(wf * 0.85 + wr * 0.35 + wc * 0.1, 0.0, 0.9)
+	fe *= 1.0 - clampf(wf * 0.72 + wr * 0.4 + wc * 0.1, 0.0, 0.8)
+	fog = fog.lerp(Color(0.8, 0.83, 0.87) * lerpf(0.08, 0.95, day), maxf(wc * 0.6, wf * 0.8))
 	_gp("br_fog", Vector4(fog.r, fog.g, fog.b, 0.92))
 	_gp("br_fog_params", Vector4(fs, fe, 0, 0))
 	_gp("br_night_glow", smoothstep(0.12, -0.1, sun_dir.y))
@@ -169,6 +196,7 @@ func apply(dt: float) -> void:
 	else:
 		light_col = sun_col
 		intensity = 1.15 * smoothstep(-0.02, 0.18, sun_dir.y)
+	intensity *= 1.0 - maxf(wc, wf * 0.85) * 0.62
 	_gp("br_light_dir", Vector4(ldir.x, ldir.y, ldir.z, 0))
 	_gp("br_light_col", Vector4(light_col.r * intensity, light_col.g * intensity, light_col.b * intensity, 1))
 	if sun != null:
@@ -178,5 +206,5 @@ func apply(dt: float) -> void:
 		sun.light_color = light_col
 		# lighting is done in linear space: match the old gamma-space brightness
 		sun.light_energy = pow(intensity, 2.2)
-		sun.shadow_opacity = 0.45 if use_moon else 0.72
+		sun.shadow_opacity = (0.45 if use_moon else 0.72) * (1.0 - wc * 0.75)
 		sun.visible = intensity > 0.005

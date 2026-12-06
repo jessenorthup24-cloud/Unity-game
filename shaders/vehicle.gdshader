@@ -80,8 +80,10 @@ void fragment() {
 			emis = albedo * (0.25 + glow);
 		}
 	}
-	ALBEDO = to_lin(albedo * (1.0 - metal * 0.35));
-	EMISSION = to_lin(albedo * amb + emis + extra);
+	extra += br_amb_sky.rgb * fres * 0.5 * br_weather.w * expo;   // rain-slick paint
+	float hz = haze_amount(VERTEX);
+	ALBEDO = to_lin(albedo * (1.0 - metal * 0.35) * (1.0 - hz));
+	EMISSION = to_lin((albedo * amb + emis + extra) * (1.0 - hz) + br_fog.rgb * hz);
 	v_shine = shine * expo;
 }
 

@@ -58,6 +58,12 @@ func run(which: Array) -> void:
 	sky.env = env
 	root.add_child(sky)
 	sky.set_process(false)
+	if OS.get_environment("SHOT_WEATHER") != "":
+		var wx := Weather.new()
+		root.add_child(wx)
+		wx.set_state(OS.get_environment("SHOT_WEATHER"), true)
+		wx.set_process(false)
+		sky.weather = wx
 	cam = Camera3D.new()
 	cam.fov = 60.0
 	cam.far = 1300.0

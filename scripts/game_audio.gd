@@ -41,6 +41,7 @@ var birds: AudioStreamPlayer
 var crickets: AudioStreamPlayer
 var waves: AudioStreamPlayer
 var cave: AudioStreamPlayer
+var rain_loop: AudioStreamPlayer
 # synthesized fallback (no sound pack)
 var eng_low: AudioStreamPlayer
 var eng_high: AudioStreamPlayer
@@ -213,6 +214,75 @@ func coin() -> void:
 	p.play()
 
 
+## Rain: two seconds of soft noise (a hiss with a low patter under it) that loops seamlessly.
+static func _rain_wav() -> AudioStreamWAV:
+	var rate := 22050
+	var n := rate * 2
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var lo := 0.0
+	var hi := 0.0
+	var vals := PackedFloat32Array()
+	vals.resize(n)
+	for i in n:
+		var w := rng.randf() * 2.0 - 1.0
+		lo += (w - lo) * 0.05
+		hi += (w - hi) * 0.5
+		var drop := (rng.randf() * 2.0 - 1.0) * (1.0 if rng.randf() < 0.004 else 0.0)
+		vals[i] = hi * 0.35 + lo * 0.9 + drop * 0.5
+	# crossfade the ends so the loop has no click
+	var fade := 2000
+	for i in fade:
+		var a := float(i) / fade
+		vals[i] = vals[i] * a + vals[n - fade + i] * (1.0 - a)
+	for i in n - fade:
+		data.encode_s16(i * 2, int(clampf(vals[i], -1.0, 1.0) * 22000.0))
+	data.resize((n - fade) * 2)
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.data = data
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_end = n - fade
+	return w
+
+
+## Distant thunder: a low rumble that swells and rolls off, a little later the further the bolt.
+func thunder(delay: float) -> void:
+	if not bool(Settings.get_v("sound")):
+		return
+	await get_tree().create_timer(delay).timeout
+	var rate := 11025
+	var n := int(rate * 3.2)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var lo := 0.0
+	var lo2 := 0.0
+	for i in n:
+		var t := float(i) / rate
+		lo += ((rng.randf() * 2.0 - 1.0) - lo) * 0.035
+		lo2 += (lo - lo2) * 0.08
+		var env := minf(1.0, t * 3.0) * exp(-t * 1.1) * (0.75 + 0.25 * sin(t * 7.0 + sin(t * 3.0) * 2.0))
+		data.encode_s16(i * 2, int(clampf(lo2 * 9.0 * env, -1.0, 1.0) * 26000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.data = data
+	var p := _shots[0]
+	for s in _shots:
+		if not s.playing:
+			p = s
+			break
+	p.stream = w
+	p.volume_db = linear_to_db(0.8)
+	p.pitch_scale = 1.0
+	p.play()
+
+
 func horn() -> void:
 	if _horn_hold <= 0.0:
 		var h: String = car.spec.get("horn", _profile.get("horn", "car_horn_short_01")) if has_pack else "horn"
@@ -362,3 +432,10 @@ func _ambience(dt: float) -> void:
 	var coast := clampf(1.0 - WorldData.coast_dist(p.x, p.z) / 120.0, 0.0, 1.0)
 	_mix(waves, 0.0 if inside else coast * 0.5, dt)
 	_mix(cave, 0.35 if inside else 0.0, dt * 2.0)
+	var wr: float = Game.inst.weather.rain if Game.inst != null and Game.inst.weather != null else 0.0
+	if wr > 0.01 and rain_loop == null:
+		rain_loop = _loop_player()
+		rain_loop.stream = _rain_wav()
+		rain_loop.play()
+	if rain_loop != null:
+		_mix(rain_loop, (0.12 if inside else 0.5) * wr, dt)

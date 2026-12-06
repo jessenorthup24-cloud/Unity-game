@@ -22,6 +22,7 @@ var loose: LooseProps
 var traffic: Traffic
 var fx: CarFx
 var coins: Coins
+var weather: Weather
 var ready_to_play := false
 var found := {}
 
@@ -249,6 +250,12 @@ func _setup() -> void:
 	rig.car = car
 	rig.make_current()
 	rig.snap()
+	weather = Weather.new()
+	weather.name = "Weather"
+	weather.car = car
+	weather.cam = rig
+	add_child(weather)
+	sky.weather = weather
 	sky.car = car
 	sky.apply(0.0)
 	runtime = WorldRuntime.new()
