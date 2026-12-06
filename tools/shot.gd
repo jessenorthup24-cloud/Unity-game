@@ -91,6 +91,12 @@ func run(which: Array) -> void:
 		if not String(w).contains("="):
 			continue
 		var parts := String(w).split("=")
+		if parts[1].begins_with("@"):
+			# absolute view: name=@x,y,z,tx,ty,tz[,hour] (Godot coords)
+			var a := parts[1].substr(1).split_floats(",")
+			shots.append([parts[0], Vector3(a[0], a[1], a[2]), Vector3(a[3], a[4], a[5]), a[6] if a.size() > 6 else 13.5, true])
+			which.append(parts[0])
+			continue
 		var v := parts[1].split_floats(",")
 		var gp := WorldData.ground_height(v[0], v[1])
 		# optional 6th value: hour of the day
@@ -101,7 +107,7 @@ func run(which: Array) -> void:
 			continue
 		var p: Vector3 = s[1]
 		var g := WorldData.ground_height(p.x, p.z)
-		if p.y < g + 1.6:
+		if p.y < g + 1.6 and s.size() < 5:
 			p.y = g + 1.6
 		cam.look_at_from_position(p, s[2])
 		sky.set_time(s[3])

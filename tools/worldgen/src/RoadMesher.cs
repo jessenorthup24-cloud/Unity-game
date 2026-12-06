@@ -27,6 +27,9 @@ namespace Backroads
         // per-road junction info, rebuilt for each road in Build
         static bool[] skipSeg;          // branch segments lying on the parent road's surface
         static bool[] noSkirtL, noSkirtR;   // parent skirts where a branch meets the road
+        static bool[] nearJoin;         // samples at a junction mouth: no guardrails, posts or signs
+        static List<Road>[] joinParents;    // per branch sample: parent roads its ribbon may lie on
+        public const float SeamBlend = 4f;  // metres over which a branch bends from its parent's height to its own
 
         static float DistToRoad(Road o, Vector3 p, out int idx)
         {
@@ -39,13 +42,31 @@ namespace Backroads
             return Mathf.Sqrt(best);
         }
 
+        /// <summary>Is v (a vertex built around branch sample idx) over a parent road's ribbon? py is that
+        /// parent's surface height there.</summary>
+        static bool OnParent(Vector3 v, int idx, out float py)
+        {
+            py = 0f;
+            var list = joinParents[idx];
+            if (list == null) return false;
+            foreach (var o in list)
+            {
+                float y = Roads.SurfaceY(o, new Vector2(v.x, v.z), out float d);
+                if (d < o.RenderHalf + 0.05f) { py = y; return true; }
+            }
+            return false;
+        }
+
         static void Junctions(Road r)
         {
             int n = r.p.Count;
             skipSeg = new bool[n];
             noSkirtL = new bool[n];
             noSkirtR = new bool[n];
-            // as a branch: drop the segments that sit on the parent's lanes
+            nearJoin = new bool[n];
+            joinParents = new List<Road>[n];
+            // as a branch: drop the segments that sit on the parent's lanes, and remember which samples
+            // reach onto the parent so the rest of the ribbon can tuck under its surface
             foreach (var end in new[] { 0, n - 1 })
             {
                 Road parent = end == 0 ? r.startJoin : r.endJoin;
@@ -59,6 +80,13 @@ namespace Backroads
                     float d1 = DistToRoad(parent, r.p[i], out _), d2 = DistToRoad(parent, r.p[i2], out _);
                     if (d1 < edge && d2 < edge) skipSeg[Mathf.Min(i, i2)] = true;
                     else break;
+                }
+                for (int k = 0, i = end; k < 40 && i >= 0 && i < n; k++, i += step)
+                {
+                    Roads.SurfaceY(parent, new Vector2(r.p[i].x, r.p[i].z), out float d);
+                    if (d < parent.RenderHalf + r.RenderHalf + SeamBlend + 0.5f) (joinParents[i] ??= new List<Road>()).Add(parent);
+                    if (d < parent.RenderHalf + 12f) nearJoin[i] = true;
+                    else if (k > 2) break;
                 }
             }
             // as a parent: no skirts on the side a branch comes in from
@@ -81,7 +109,9 @@ namespace Backroads
                     for (int i = 0; i < n; i++)
                     {
                         Vector2 a2 = new Vector2(r.p[i].x, r.p[i].z);
-                        if (Vector2.Distance(a2, new Vector2(bp.x, bp.z)) > clear + r.halfWidth + 2f) continue;
+                        float dd = Vector2.Distance(a2, new Vector2(bp.x, bp.z));
+                        if (dd < clear + r.halfWidth + 12f) nearJoin[i] = true;
+                        if (dd > clear + r.halfWidth + 2f) continue;
                         float side = Vector2.Dot(new Vector2(bp.x, bp.z) - a2, new Vector2(r.dir[i].y, -r.dir[i].x));
                         if (side >= 0f) noSkirtR[i] = true; else noSkirtL[i] = true;
                     }
@@ -162,47 +192,97 @@ namespace Backroads
 
             Vector3 P(Vector3 c, Vector3 rr, float off, float dy) { return c + rr * off + new Vector3(0, dy, 0); }
 
+            // at a junction the branch's ribbon reaches onto its parent: there it tucks just under the
+            // parent's surface (so the parent's lanes and markings stay on top and the two never fight
+            // or step), and its own shoulders, lines and skirts are left out
+            bool atJoin = joinParents[i] != null || joinParents[i2] != null;
+            Vector3 Drape(Vector3 v, int idx) { if (atJoin && OnParent(v, idx, out float py)) v.y = py - 0.03f; else v = Warp(v, idx); return v; }
+            // just off the parent's edge the branch bends from the parent's height to its own over a few
+            // metres: a flat-across ribbon leaving a road on a grade at an angle would otherwise leave a step
+            Vector3 Warp(Vector3 v, int idx)
+            {
+                if (!atJoin || joinParents[idx] == null) return v;
+                foreach (var o in joinParents[idx])
+                {
+                    float py = Roads.SurfaceY(o, new Vector2(v.x, v.z), out float d);
+                    float gap = d - o.RenderHalf;
+                    if (gap < 0f || gap > SeamBlend) continue;
+                    v.y += (py - 0.03f - r.p[idx].y) * (1f - gap / SeamBlend);
+                    break;
+                }
+                return v;
+            }
+            bool Covered(Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3)
+            {
+                return atJoin && (OnParent(v0, i, out _) || OnParent(v3, i, out _) || OnParent(v1, i2, out _) || OnParent(v2, i2, out _));
+            }
+            // a strip from offset u to offset v (u < v) along the segment; vertices 0 and 3 are at a, 1 and 2 at b
+            void Strip(MeshBuilder m, float u, float yu, float v, float yv, Color32 c, bool drape = false)
+            {
+                Vector3 v0 = P(a, ra, u, yu), v1 = P(b, rb, u, yu), v2 = P(b, rb, v, yv), v3 = P(a, ra, v, yv);
+                if (drape) { v0 = Drape(v0, i); v3 = Drape(v3, i); v1 = Drape(v1, i2); v2 = Drape(v2, i2); }
+                else if (Covered(v0, v1, v2, v3)) return;
+                else { v0 = Warp(v0, i); v3 = Warp(v3, i); v1 = Warp(v1, i2); v2 = Warp(v2, i2); }
+                m.QuadW(v0, v1, v2, v3, c);
+            }
+            bool lineL = !noSkirtL[i] && !noSkirtL[i2], lineR = !noSkirtR[i] && !noSkirtR[i2];
+
             // main surface
-            mb.QuadW(P(a, ra, -hw, 0), P(b, rb, -hw, 0), P(b, rb, hw, 0), P(a, ra, hw, 0), surf);
-            // collider top
-            float colW = hw + (r.kind == RoadKind.Highway ? 0.9f : 0.4f);
-            piece.col.QuadW(P(a, ra, -colW, 0), P(b, rb, -colW, 0), P(b, rb, colW, 0), P(a, ra, colW, 0), surf);
+            Strip(mb, -hw, 0f, hw, 0f, surf, true);
+            // collider top: exactly the drawn surface (it used to reach 0.4 m past the edge, an invisible
+            // kerb in the air). Off the edge a ramp (below) takes the wheels back down to the ground.
+            float colW = hw + (r.kind == RoadKind.Highway ? 0.9f : 0f);
+            Strip(piece.col, -colW, 0f, colW, 0f, surf, true);
 
             if (r.kind == RoadKind.Highway)
             {
-                // shoulders
+                // shoulders, flush with the lanes (a raised snow bank here was a ridge you couldn't cross)
                 Color32 sh = r.snowy ? SnowBank : MathUtil.Jitter(Shoulder, 0.05f, jit);
-                float bank = r.snowy && !tunnel && !bridge ? 0.28f : -0.04f;
-                mb.QuadW(P(a, ra, -hw - 0.9f, bank), P(b, rb, -hw - 0.9f, bank), P(b, rb, -hw, -0.01f), P(a, ra, -hw, -0.01f), sh);
-                mb.QuadW(P(a, ra, hw, -0.01f), P(b, rb, hw, -0.01f), P(b, rb, hw + 0.9f, bank), P(a, ra, hw + 0.9f, bank), sh);
-                // edge lines
+                Strip(mb, -hw - 0.9f, -0.03f, -hw, -0.01f, sh);
+                Strip(mb, hw, -0.01f, hw + 0.9f, -0.03f, sh);
+                // edge lines (not across a junction mouth)
                 float lw = 0.13f, eo = hw - 0.35f;
-                mb.QuadW(P(a, ra, -eo - lw, 0.012f), P(b, rb, -eo - lw, 0.012f), P(b, rb, -eo, 0.012f), P(a, ra, -eo, 0.012f), Line);
-                mb.QuadW(P(a, ra, eo, 0.012f), P(b, rb, eo, 0.012f), P(b, rb, eo + lw, 0.012f), P(a, ra, eo + lw, 0.012f), Line);
+                if (lineL) Strip(mb, -eo - lw, 0.012f, -eo, 0.012f, Line);
+                if (lineR) Strip(mb, eo, 0.012f, eo + lw, 0.012f, Line);
                 // center dashes (solid double line in tunnels)
                 if (tunnel)
                 {
-                    mb.QuadW(P(a, ra, -0.18f, 0.012f), P(b, rb, -0.18f, 0.012f), P(b, rb, -0.06f, 0.012f), P(a, ra, -0.06f, 0.012f), Yellow);
-                    mb.QuadW(P(a, ra, 0.06f, 0.012f), P(b, rb, 0.06f, 0.012f), P(b, rb, 0.18f, 0.012f), P(a, ra, 0.18f, 0.012f), Yellow);
+                    Strip(mb, -0.18f, 0.012f, -0.06f, 0.012f, Yellow);
+                    Strip(mb, 0.06f, 0.012f, 0.18f, 0.012f, Yellow);
                 }
                 else if ((i % 5) < 2)
-                    mb.QuadW(P(a, ra, -0.07f, 0.012f), P(b, rb, -0.07f, 0.012f), P(b, rb, 0.07f, 0.012f), P(a, ra, 0.07f, 0.012f), Yellow);
+                    Strip(mb, -0.07f, 0.012f, 0.07f, 0.012f, Yellow);
                 hw += 0.9f;
             }
             else if (r.kind == RoadKind.Dirt)
             {
                 Color32 tr = MathUtil.Mix(DirtTrack, surf, 0.35f);
-                mb.QuadW(P(a, ra, -1.2f, 0.01f), P(b, rb, -1.2f, 0.01f), P(b, rb, -0.6f, 0.01f), P(a, ra, -0.6f, 0.01f), tr);
-                mb.QuadW(P(a, ra, 0.6f, 0.01f), P(b, rb, 0.6f, 0.01f), P(b, rb, 1.2f, 0.01f), P(a, ra, 1.2f, 0.01f), tr);
+                Strip(mb, -1.2f, 0.01f, -0.6f, 0.01f, tr);
+                Strip(mb, 0.6f, 0.01f, 1.2f, 0.01f, tr);
             }
 
             if (!bridge && !tunnel)
             {
+                // The road bed sits about 0.2 m above the flattened ground beside it. Both the drawn edge
+                // and the collider fall away from the edge in two gentle steps, so the ground meets a
+                // shallow slope (no kerb to catch the wheels) and the slope hides under the ground further out.
+                const float w1 = 1.4f, y1 = -0.5f, w2 = 2.6f, y2 = -1.6f;
+                if (!noSkirtL[i] && !noSkirtL[i2])
+                {
+                    Strip(piece.col, -hw - w1, y1, -hw, 0f, surf);
+                    Strip(piece.col, -hw - w2, y2, -hw - w1, y1, surf);
+                }
+                if (!noSkirtR[i] && !noSkirtR[i2])
+                {
+                    Strip(piece.col, hw, 0f, hw + w1, y1, surf);
+                    Strip(piece.col, hw + w1, y1, hw + w2, y2, surf);
+                }
+
                 // skirts that tuck into the terrain. Gravel and dirt tracks get them in the colour of the
                 // ground beside them, so a track reads as worn into the ground rather than a raised slab.
                 bool track = r.kind != RoadKind.Highway;
                 Color32 sk = r.snowy ? SnowBank : MathUtil.Jitter(r.kind == RoadKind.Highway ? Shoulder : surf, 0.1f, 0.3f);
-                float ed = r.snowy && r.kind == RoadKind.Highway ? 0.28f : -0.04f;
+                const float ed = -0.03f;
                 Color32 SideCol(Vector3 m, Vector3 rr, float side)
                 {
                     if (!track || r.snowy) return sk;
@@ -211,17 +291,26 @@ namespace Backroads
                 }
                 Vector3 mid = (a + b) * 0.5f, rm = (ra + rb).normalized;
                 if (!noSkirtL[i] && !noSkirtL[i2])
-                    mb.QuadW(P(a, ra, -hw - 1.6f, -1.4f), P(b, rb, -hw - 1.6f, -1.4f), P(b, rb, -hw, ed), P(a, ra, -hw, ed), SideCol(mid, rm, -1f));
+                {
+                    Color32 c = SideCol(mid, rm, -1f);
+                    Strip(mb, -hw - w1, y1, -hw, ed, c);
+                    Strip(mb, -hw - w2, y2, -hw - w1, y1, c);
+                }
                 if (!noSkirtR[i] && !noSkirtR[i2])
-                    mb.QuadW(P(a, ra, hw, ed), P(b, rb, hw, ed), P(b, rb, hw + 1.6f, -1.4f), P(a, ra, hw + 1.6f, -1.4f), SideCol(mid, rm, 1f));
+                {
+                    Color32 c = SideCol(mid, rm, 1f);
+                    Strip(mb, hw, ed, hw + w1, y1, c);
+                    Strip(mb, hw + w1, y1, hw + w2, y2, c);
+                }
                 // a track that just stops: close its end with a skirt too
                 int last = r.p.Count - 1;
                 if (track && r.noSnapEnd && i2 == last && r.endTube == null)
                 {
                     Vector3 f = new Vector3(r.dir[i2].x, 0, r.dir[i2].y).normalized;
                     Vector3 e0 = P(b, rb, -hw, ed), e1 = P(b, rb, hw, ed);
-                    Vector3 o = f * 1.6f + new Vector3(0, -1.4f - ed, 0);
-                    mb.QuadW(e0, e0 + o - rb * 1.2f, e1 + o + rb * 1.2f, e1, SideCol(b + f * 1.4f, rb, 0f));
+                    Vector3 o = f * 2.6f + new Vector3(0, -1.6f - ed, 0);
+                    mb.QuadW(e0, e0 + o - rb * 2.0f, e1 + o + rb * 2.0f, e1, SideCol(b + f * 1.4f, rb, 0f));
+                    piece.col.QuadW(e0, e0 + o - rb * 2.0f, e1 + o + rb * 2.0f, e1, surf);
                 }
             }
             if (bridge) BridgeSegment(r, i, a, b, ra, rb, hw, piece);
@@ -293,6 +382,7 @@ namespace Backroads
         static void Roadside(Road r, int i, RoadPiece piece, Place village)
         {
             if (r.span[i] != Span.Ground) return;
+            if (nearJoin[i] || nearJoin[(i + 1) % r.p.Count]) return;
             var mb = piece.render;
             Vector3 p = r.p[i];
             Vector3 rt = Right(r.dir[i]);

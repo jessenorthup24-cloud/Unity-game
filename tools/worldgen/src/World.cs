@@ -396,6 +396,7 @@ namespace Backroads
             Roads.ApplyToTerrain();
             Places.ApplyPads();
             Tubes.ApplyToTerrain();
+            Roads.KeepGroundUnder();
         }
 
         public static float NaturalGround(float x, float z)

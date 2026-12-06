@@ -28,6 +28,8 @@ namespace Backroads
         public int SmoothRadius { get { return kind == RoadKind.Rail ? 30 : kind == RoadKind.Highway ? 20 : kind == RoadKind.Gravel ? 9 : 5; } }
         public Surface Surface { get { return kind == RoadKind.Highway ? Surface.Asphalt : kind == RoadKind.Dirt ? Surface.Dirt : Surface.Gravel; } }
         public float Core { get { return halfWidth + World.Cell * 1.3f; } }
+        /// <summary>Half width of what is drawn and driven on: the lanes plus a highway's shoulders.</summary>
+        public float RenderHalf { get { return halfWidth + (kind == RoadKind.Highway ? 0.9f : 0f); } }
         public float Blend { get { return kind == RoadKind.Highway ? 24f : kind == RoadKind.Gravel || kind == RoadKind.Rail ? 16f : 10f; } }
 
         public Road Pin(int ctrlIndex, float y) { var c = ctrl[ctrlIndex]; c.y = y; ctrl[ctrlIndex] = c; return this; }
@@ -93,8 +95,10 @@ namespace Backroads
             Add("Cabin Trail", RoadKind.Dirt, 420, 192, 404, 168, 396, 150).noSnapEnd = true;
             Add("Camp Trail", RoadKind.Dirt, 598, 118, 590, 170, 576, 200).noSnapEnd = true;
             Add("Lookout Trail", RoadKind.Dirt, 560, -30, 610, -40, 662, -90, 652, -160, 612, -150, 606, -128).noSnapEnd = true;
-            Add("Ice Road", RoadKind.Dirt, -372, 406, -382, 420, -390, 430).noSnapEnd = true;
-            var ice = Add("Glacier Trail", RoadKind.Dirt, 310, 405, 300, 440, 298, 466);
+            // Branches leave their parent roughly square on: one that doubled back alongside the road it
+            // came from used to lie across that road's lanes at another height (a ridge through the street).
+            Add("Ice Road", RoadKind.Dirt, -391, 400, -394, 416, -390, 430).noSnapEnd = true;
+            var ice = Add("Glacier Trail", RoadKind.Dirt, 316, 400, 324, 418, 312, 440, 298, 466);
             ice.endTube = Caves.Ice; ice.endTubeAtStart = true;
             Add("Tower Trail", RoadKind.Dirt, -180, 226, -188, 252, -196, 270).noSnapEnd = true;
             Add("Turbine Track", RoadKind.Dirt, -575, 178, -562, 152, -548, 132).noSnapEnd = true;
@@ -254,18 +258,19 @@ namespace Backroads
                 int idx = NearestSample(r, new Vector2(r.ctrl[c].x, r.ctrl[c].z));
                 pinList.Add(new KeyValuePair<int, float>(idx, r.ctrl[c].y));
             }
-            // junctions: where a branch overlaps or meets its parent, sit exactly on the parent's surface
+            // junctions: while any part of the branch lies on its parent, its centre sits exactly on the
+            // parent's surface there (interpolated, not the nearest 2 m sample), so the two ribbons agree
             foreach (var end in new[] { 0, n - 1 })
             {
                 Road parent = end == 0 ? r.startJoin : r.endJoin;
                 if (parent == null) continue;
                 int step = end == 0 ? 1 : -1;
-                for (int k = 0, i = end; k < 14 && i >= 0 && i < n; k++, i += step)
+                float reach = parent.RenderHalf + r.RenderHalf + 1.5f;
+                for (int k = 0, i = end; k < 40 && i >= 0 && i < n; k++, i += step)
                 {
-                    int pj = NearestSample(parent, new Vector2(r.p[i].x, r.p[i].z));
-                    float d = Vector2.Distance(new Vector2(parent.p[pj].x, parent.p[pj].z), new Vector2(r.p[i].x, r.p[i].z));
-                    if (d > parent.halfWidth + 5f) break;
-                    pinList.Add(new KeyValuePair<int, float>(i, parent.p[pj].y));
+                    float py = SurfaceY(parent, new Vector2(r.p[i].x, r.p[i].z), out float d);
+                    if (d > reach && k > 1) break;
+                    pinList.Add(new KeyValuePair<int, float>(i, py));
                 }
             }
             // blend each sample toward its nearest pin (one pin per sample, so later pins never pull
@@ -327,6 +332,23 @@ namespace Backroads
                 for (int i = 0; i < 6; i++) System.Console.WriteLine($"y[{i}] = {y[i]:0.00} fixed {fixedIdx[i]}");
             }
             for (int i = 0; i < n; i++) { var p = r.p[i]; p.y = y[i]; r.p[i] = p; }
+        }
+
+        /// <summary>Height of road o's surface at q (roads are flat across, so this is the centreline
+        /// height at q's projection, interpolated between samples) and q's distance from the centreline.</summary>
+        public static float SurfaceY(Road o, Vector2 q, out float dist)
+        {
+            int n = o.p.Count;
+            int segs = o.loop ? n : n - 1;
+            float best = float.MaxValue, y = o.p.Count > 0 ? o.p[0].y : 0f;
+            for (int i = 0; i < segs; i++)
+            {
+                Vector3 a = o.p[i], b = o.p[(i + 1) % n];
+                float d = MathUtil.DistToSegment(q, new Vector2(a.x, a.z), new Vector2(b.x, b.z), out float t);
+                if (d < best) { best = d; y = Mathf.LerpUnclamped(a.y, b.y, t); }
+            }
+            dist = best;
+            return y;
         }
 
         static int NearestSample(Road r, Vector2 c)
@@ -511,6 +533,79 @@ namespace Backroads
                         }
                 }
             }
+        }
+
+        // -------------------------------------------------------------------------------------------
+        /// <summary>
+        /// The ground is a 7 m grid, so a triangle reaching from a vertex on the flattened road bed out
+        /// to a higher one beside it (a cutting, a bank, a junction corner) can slope up through the
+        /// road's edge: grass poking into the street. After every other change to the ground, check the
+        /// meshed surface under each road and lower the vertices of any triangle that comes up through it.
+        /// </summary>
+        public static void KeepGroundUnder()
+        {
+            const float clear = 0.06f;
+            var tri = new Vector3[3];
+            for (int pass = 0; pass < 6; pass++)
+            {
+                var drop = new Dictionary<int, float>();
+                foreach (var r in All)
+                {
+                    if (r.kind == RoadKind.Rail) continue;
+                    int n = r.p.Count;
+                    int segs = r.loop ? n : n - 1;
+                    float half = r.RenderHalf + 0.35f;
+                    for (int i = 0; i < segs; i++)
+                    {
+                        int i2 = (i + 1) % n;
+                        if (r.span[i] != Span.Ground || r.span[i2] != Span.Ground) continue;
+                        Vector3 a = r.p[i], b = r.p[i2];
+                        Vector3 ra = new Vector3(r.dir[i].y, 0f, -r.dir[i].x), rb = new Vector3(r.dir[i2].y, 0f, -r.dir[i2].x);
+                        for (float t = 0f; t < 1f; t += 0.5f)
+                        {
+                            Vector3 c = Vector3.Lerp(a, b, t), rr = Vector3.Lerp(ra, rb, t).normalized;
+                            for (float off = -half; off <= half + 0.01f; off += half / 4f)
+                            {
+                                Vector3 q = c + rr * off;
+                                if (TerrainMesher.BehindPortal(q.x, q.z)) continue;
+                                int gi = Mathf.Clamp(Mathf.FloorToInt((q.x + World.Half) / World.Cell), 0, World.N - 1);
+                                int gj = Mathf.Clamp(Mathf.FloorToInt((q.z + World.Half) / World.Cell), 0, World.N - 1);
+                                for (int k = 0; k < 2; k++)
+                                {
+                                    if (World.Hole[(gj * World.N + gi) * 2 + k]) continue;
+                                    World.TriangleVerts(gi, gj, k, tri);
+                                    if (!Bary(new Vector2(q.x, q.z), tri, out float h)) continue;
+                                    float excess = h - (c.y - clear);
+                                    if (excess <= 0.005f) break;
+                                    for (int v = 0; v < 3; v++)
+                                    {
+                                        if (TerrainMesher.BehindPortal(tri[v].x, tri[v].z)) continue;
+                                        int vi = World.Vi(Mathf.RoundToInt((tri[v].x + World.Half) / World.Cell), Mathf.RoundToInt((tri[v].z + World.Half) / World.Cell));
+                                        drop[vi] = Mathf.Max(drop.TryGetValue(vi, out float old) ? old : 0f, excess + 0.02f);
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (drop.Count == 0) break;
+                foreach (var kv in drop) World.Height[kv.Key] -= kv.Value;
+            }
+        }
+
+        static bool Bary(Vector2 p, Vector3[] t, out float h)
+        {
+            h = 0f;
+            Vector3 a = t[0], b = t[1], c = t[2];
+            float det = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+            if (Mathf.Abs(det) < 1e-9f) return false;
+            float l1 = ((b.z - c.z) * (p.x - c.x) + (c.x - b.x) * (p.y - c.z)) / det;
+            float l2 = ((c.z - a.z) * (p.x - c.x) + (a.x - c.x) * (p.y - c.z)) / det;
+            float l3 = 1f - l1 - l2;
+            if (l1 < -1e-4f || l2 < -1e-4f || l3 < -1e-4f) return false;
+            h = l1 * a.y + l2 * b.y + l3 * c.y;
+            return true;
         }
 
         // -------------------------------------------------------------------------------------------

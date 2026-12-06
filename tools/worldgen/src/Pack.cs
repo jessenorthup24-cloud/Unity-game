@@ -77,7 +77,7 @@ namespace Backroads
             "hitching_post", "cart_blue", "cart_red", "cart_popcorn",
         };
         /// <summary>Small fixed things you can still hit: exact static colliders.</summary>
-        public static readonly HashSet<string> SolidIds = new HashSet<string> { "stump_a", "stump_b", "snow_stump", "log_pile", "firepit", "campfire" };
+        public static readonly HashSet<string> SolidIds = new HashSet<string> { "stump_a", "stump_b", "snow_stump", "log_pile", "firepit", "campfire", "snow_bush" };
 
         public static int AutoCollide(string id, int collide)
         {

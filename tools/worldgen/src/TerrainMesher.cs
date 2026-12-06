@@ -84,7 +84,7 @@ namespace Backroads
         // across the opening. Such triangles are split along the facade plane instead: the part in
         // front keeps the low (road side) heights, the part behind keeps the hillside heights, and the
         // step between them hides inside the facade block.
-        struct PortalCut { public Vector2 p, inward, side; public float w, top, open; }
+        struct PortalCut { public Vector2 p, inward, side; public float w, top, open, floor; }
         static List<PortalCut> cuts;
 
         static void EnsureCuts()
@@ -109,6 +109,7 @@ namespace Backroads
                     // facade must not keep its full height right at the cut (that opened a window above it)
                     pc.top = t.path[idx].y + Tubes.FacadeTop(t, idx) - 0.8f;
                     pc.open = t.halfW[idx] + 1.2f;
+                    pc.floor = t.path[idx].y;
                     cuts.Add(pc);
                 }
             }
@@ -332,7 +333,11 @@ namespace Backroads
                         if (Mathf.Abs(lat) > pc.w) within = false;
                         // each side keeps its own height at the cut
                         Vector3 lo = sa < 0f ? a : b, hi = sa < 0f ? b : a;
-                        outside.Add(new Vector3(x.x, lo.y, x.z));
+                        // across the opening the ground in front never stands above the cave or tunnel
+                        // floor: a grid vertex a few metres out (up on a dune or the road's crest) used to
+                        // carry its height right to the mouth, leaving a lip you couldn't drive out over
+                        float yo = Mathf.Abs(lat) < pc.open + 1.5f ? Mathf.Min(lo.y, pc.floor - 0.05f) : lo.y;
+                        outside.Add(new Vector3(x.x, yo, x.z));
                         inside.Add(new Vector3(x.x, Mathf.Max(lo.y, Mathf.Min(hi.y, pc.top)), x.z));
                     }
                 }

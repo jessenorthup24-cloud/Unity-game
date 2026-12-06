@@ -121,34 +121,47 @@ namespace Backroads
                         float dy = a.y - B.p[bj].y;
                         bool sep = (A.span[i] != Span.Ground || B.span[bj] != Span.Ground) && Mathf.Abs(dy) > 6f;
                         if (sep) continue;
-                        // the joining end of a branch is expected to touch its parent: check heights there
+                        // a branch meeting its parent is checked at the seam below (it climbs away at its own grade)
+                        bool joinEnd = (A.startJoin == B || A.endJoin == B || B.startJoin == A || B.endJoin == A);
+                        if (joinEnd) continue;
                         if (Mathf.Abs(dy) > 0.35f && i - lastReported > 6)
                         {
-                            bool joinEnd = (A.startJoin == B || A.endJoin == B || B.startJoin == A || B.endJoin == A);
-                            Report(joinEnd ? "JOIN HEIGHT" : "CROSSING", A.name + " #" + i + " x " + B.name + " #" + bj + " " + At(a),
+                            Report("CROSSING", A.name + " #" + i + " x " + B.name + " #" + bj + " " + At(a),
                                 $"centers {dist:0.0} m apart, heights differ {dy:0.00} m ({A.span[i]}/{B.span[bj]})");
                             lastReported = i;
                         }
                     }
                 }
 
-            // 4. joins: does the branch ribbon run over the parent road surface?
+            // 4. joins: the part of a branch's ribbon on its parent tucks under the parent's surface; where
+            // the ribbon leaves the parent's edge the two surfaces must meet without a step
             foreach (var r in Roads.All)
             {
                 foreach (var end in new[] { 0, r.p.Count - 1 })
                 {
                     Road parent = end == 0 ? r.startJoin : r.endJoin;
                     if (parent == null) continue;
-                    int inside = 0;
                     int step = end == 0 ? 1 : -1;
-                    for (int k = 0, i = end; k < 12 && i >= 0 && i < r.p.Count; k++, i += step)
+                    float worst = 0f; Vector3 worstAt = r.p[end];
+                    for (int k = 0, i = end; k < 40 && i >= 0 && i < r.p.Count; k++, i += step)
                     {
-                        Roads.Nearest(r.p[i], out Road nr, out int ni, 60f);
-                        float d = float.MaxValue;
-                        for (int j = 0; j < parent.p.Count; j++) d = Mathf.Min(d, Vector2.Distance(new Vector2(parent.p[j].x, parent.p[j].z), new Vector2(r.p[i].x, r.p[i].z)));
-                        if (d < parent.halfWidth + 1f) inside++;
+                        Vector3 c = r.p[i];
+                        Vector3 rr = new Vector3(r.dir[i].y, 0f, -r.dir[i].x);
+                        bool any = false;
+                        for (float off = -r.RenderHalf; off <= r.RenderHalf + 0.01f; off += r.RenderHalf / 4f)
+                        {
+                            Vector3 q = c + rr * off;
+                            float py = Roads.SurfaceY(parent, new Vector2(q.x, q.z), out float d);
+                            float gap = d - parent.RenderHalf;
+                            if (gap < -0.05f || gap > 1.0f) { any |= gap <= 1.0f; continue; }
+                            any = true;
+                            float s = Mathf.Abs(c.y - py);
+                            if (s > worst) { worst = s; worstAt = q; }
+                        }
+                        if (!any && k > 2) break;
                     }
-                    if (inside > 0) Report("JOIN OVERLAP", r.name + (end == 0 ? " start" : " end") + " on " + parent.name + " " + At(r.p[end]), $"{inside * 2} m of ribbon lies on the parent road");
+                    // the mesher bends the ribbon over RoadMesher.SeamBlend metres: flag it if that is steep
+                    if (worst / RoadMesher.SeamBlend > 0.12f) Report("JOIN STEP", r.name + (end == 0 ? " start" : " end") + " on " + parent.name + " " + At(r.p[end]), $"{worst:0.00} m height change where the ribbon leaves the parent's edge, at {At(worstAt)}");
                 }
             }
 

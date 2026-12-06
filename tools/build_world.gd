@@ -213,7 +213,14 @@ func add_pack(parent: Node, inst: Dictionary, nname: String) -> Node3D:
 					bodies = body(root, "Bodies", "Concrete")
 				holder = bodies
 			if not pack_shapes.has(id):
-				pack_shapes[id] = m.create_trimesh_shape()
+				# rocks and bushes are solid lumps: a convex hull has a real inside, so a fast car can't
+				# slip through it the way it could through a one-sided triangle shell
+				if kind == "rock" or kind == "bush":
+					pack_shapes[id] = m.create_convex_shape(true, false)
+				else:
+					var tm := m.create_trimesh_shape()
+					tm.backface_collision = true
+					pack_shapes[id] = tm
 			var cs := CollisionShape3D.new()
 			cs.shape = pack_shapes[id]
 			cs.transform = Transform3D(Basis(Vector3.UP, a[b + 3]).scaled(Vector3.ONE * a[b + 4]), Vector3(a[b], a[b + 1], a[b + 2]))
