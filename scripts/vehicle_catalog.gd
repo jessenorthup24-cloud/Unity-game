@@ -90,19 +90,24 @@ const LIST := [
 	{"id": "sportbike", "drive": "rwd", "name": "Sport Bike", "blurb": "Very fast motorcycle. Lean into the bends.",
 		"kind": "bike", "mass": 310.0, "accel": 10.8, "top": 62.0, "grip": 1.18, "offroad": 0.72,
 		"susp": 0.34, "soft": 1.2, "steer": 28.0, "sound": "sportbike", "open": true},
-	# big rigs: very heavy, soft-sprung and slow to stop
-	{"id": "semi", "drive": "rwd", "name": "Big Rig", "blurb": "Chrome stacks and a long box trailer. Brake early.",
-		"kind": "car", "mass": 9200.0, "accel": 3.4, "top": 33.0, "grip": 0.92, "offroad": 0.85,
-		"susp": 0.55, "soft": 0.75, "steer": 30.0, "sound": "diesel", "horn": "truck_air_horn_01", "roll": 7.0, "hull_floor": 0.45},
-	{"id": "boxrig", "drive": "rwd", "name": "Euro Hauler", "blurb": "A cab-over hauler with a curtain trailer.",
-		"kind": "car", "mass": 8800.0, "accel": 3.5, "top": 32.0, "grip": 0.92, "offroad": 0.85,
-		"susp": 0.55, "soft": 0.75, "steer": 31.0, "sound": "diesel", "horn": "truck_air_horn_02", "roll": 7.0, "hull_floor": 0.45},
-	{"id": "logger", "drive": "rwd", "name": "Log Hauler", "blurb": "A full load of timber. Take the passes slowly.",
-		"kind": "car", "mass": 9500.0, "accel": 3.2, "top": 30.0, "grip": 0.94, "offroad": 0.95,
-		"susp": 0.58, "soft": 0.72, "steer": 31.0, "sound": "diesel", "horn": "truck_air_horn_01", "roll": 7.0, "hull_floor": 0.45},
-	{"id": "tanker", "drive": "rwd", "name": "Fuel Tanker", "blurb": "A long tank of fuel sloshing behind you.",
-		"kind": "car", "mass": 8600.0, "accel": 3.5, "top": 32.0, "grip": 0.92, "offroad": 0.85,
-		"susp": 0.5, "soft": 0.75, "steer": 32.0, "sound": "diesel", "horn": "truck_air_horn_02", "roll": 7.0, "hull_floor": 0.45},
+	# tractor cabs: heavy, soft-sprung, and they tow the semi-trailers parked around the island
+	# (see Trailers). hitch = fifth wheel, from tools/blender/export_rigs.py
+	{"id": "semi", "drive": "rwd", "name": "Big Rig", "blurb": "Chrome stacks and a sleeper cab. Hitch up a trailer.",
+		"kind": "car", "mass": 7000.0, "accel": 4.6, "top": 33.0, "grip": 0.94, "offroad": 0.85,
+		"susp": 0.55, "soft": 0.75, "steer": 32.0, "sound": "diesel", "horn": "truck_air_horn_01", "roll": 7.0,
+		"hull_floor": 0.45, "hitch": [0.0, 1.01, 2.53]},
+	{"id": "boxrig", "drive": "rwd", "name": "Euro Hauler", "blurb": "A flat-nosed cab-over that turns on a dime.",
+		"kind": "car", "mass": 6600.0, "accel": 4.6, "top": 32.0, "grip": 0.94, "offroad": 0.85,
+		"susp": 0.55, "soft": 0.75, "steer": 34.0, "sound": "diesel", "horn": "truck_air_horn_02", "roll": 7.0,
+		"hull_floor": 0.45, "hitch": [0.0, 1.01, 1.54]},
+	{"id": "logger", "drive": "awd", "name": "Log Hauler", "blurb": "A six-wheel-drive cab for logging roads.",
+		"kind": "car", "mass": 7200.0, "accel": 4.4, "top": 30.0, "grip": 0.96, "offroad": 1.1,
+		"susp": 0.58, "soft": 0.72, "steer": 33.0, "sound": "diesel", "horn": "truck_air_horn_01", "roll": 7.0,
+		"hull_floor": 0.45, "hitch": [0.0, 1.01, 1.72]},
+	{"id": "tanker", "drive": "rwd", "name": "Road Tractor", "blurb": "A nimble little tractor unit for the tanker run.",
+		"kind": "car", "mass": 5200.0, "accel": 4.8, "top": 32.0, "grip": 0.94, "offroad": 0.85,
+		"susp": 0.5, "soft": 0.75, "steer": 34.0, "sound": "diesel", "horn": "truck_air_horn_02", "roll": 7.0,
+		"hull_floor": 0.4, "hitch": [0.0, 0.96, 1.56]},
 	# planes: GAS is the throttle, steering banks, and in the air DRIFT pulls up and BRAKE pushes
 	# down. stall = slowest flying speed (m/s); gear = landing gear contact rows from
 	# tools/blender/export_aircraft.py: [front z, front half track, rear z, rear half track]

@@ -27,12 +27,12 @@ Shipped on Dec 6 (builds 17 to 29):
 
 ## Next steps
 
-1. **New controls (requested Dec 6).** Jesse sent a button sheet (steering wheel, 2WD/4WD, diff
-   lock, winch, hitch, parking brake, NOS, cruise control, fuel pump and more) and asked for:
-   steering-wheel control option, 2WD/4WD switch, locked/unlocked differential, hitch for semis
-   and pulling trailers, a winch every vehicle can use (like "Off The Road"), a parking brake that
-   holds on hills, NOS as a toggle, cruise control, and limited fuel that needs refueling.
+1. **Polish for the new controls** (see "Driving extras" below): a winch sound and drum
+   animation, map pins for gas stations, trailers that remember where you left them between
+   sessions, and maybe small trailers for pickups and 4x4s (Truck_032 in the pack is one).
 2. **Check on the phone.** These haven't been tested on the S24 yet:
+   - The new controls: button layout and reach on the S24, steering wheel and yoke feel, backing
+     a cab under a trailer, winch pulls, fuel use (a tank should last about 10 minutes).
    - Planes and big rigs (build after 29): take-off from a road, flight feel, landings, the
      edge turn-back, and the stand-in engine sounds (the packs have no aircraft sounds).
    - The vehicle switch between real pack vehicles (it was only tested on the wagon locally).
@@ -43,10 +43,37 @@ Shipped on Dec 6 (builds 17 to 29):
    - The SWAP strip shows 6 vehicles at most. The garage has the rest.
    - Ramps could get a small arrow sign on the road ahead of them.
 
+## Driving extras (shipped Dec 6, Jesse's button art in `ui/icons`)
+
+- HUD buttons are drawn from `ui/icons/<name>.png` and `<name>_on.png` (`Hud.art_button`); the
+  sheet was cut with rembg. Steering wheel / yoke: Settings > Steering wheel (`Hud.WheelCtl`;
+  either-or with tilt). The yoke shows in planes: left/right banks, pull down climbs
+  (`Car.pitch_in`).
+- `Car`: `four_wd` (2WD = the vehicle's own fwd/rwd), `diff_lock` (open diff: an axle pushes no
+  harder than its weaker wheel, so a lifted wheel stalls it), `park_brake` (GAS lets it off),
+  `nos_on`/`nos_left` (8 s bottle, x1.6 push, +25% top speed, refills in 45 s while off), static
+  `fuel` saved in settings (TANK_SECONDS = 600 of normal driving; empty = engine dead).
+- Cruise control lives in the HUD (it drives the throttle; BRAKE cancels).
+- `Fuel` (scripts/fuel.gd): the town gas station plus 7 roadside fuel stops it builds; stop on the
+  forecourt, FILL UP costs coins (100 for a full tank, partial if short). 32 jerry cans on the
+  roads (+25%, back after 10 min). "Back on the road" tows you with 10% if you ran dry.
+- `Winch` (scripts/winch.gd): hooks the nearest tree/rock/hillside within 35 m (front, then
+  back), reels at 1.6 m/s, pulls up to 1.4x the vehicle's weight. Not on planes.
+- Rigs are now tractor cabs (`semi`, `boxrig`, `logger`, `tanker`, with `"hitch"` = fifth wheel)
+  and four trailers (`trailer_box`, `trailer_curtain`, `trailer_logs`, `trailer_tank`), split
+  by `tools/blender/export_rigs.py` (cut line per truck, prints the kingpins). `Trailers` parks
+  two of each beside straight roads; back the cab under one (within 2.2 m, under 8 km/h) and
+  tap HITCH (a Generic6DOF joint at the kingpin). The cab's hull stops ahead of the fifth wheel
+  and the trailer's hull starts above deck height, so they can overlap. Trailer brakes follow
+  the cab's BRAKE; unhitched trailers stand on their legs and freeze once still.
+- Tests: `tools/tow_test.gd` (pad: reverse under, hitch, tow, turn, brake, unhitch),
+  `tools/controls_shot.gd` (whole game under xvfb, screenshots of every control). Headless world
+  tests must delete `user://startup_trace.txt` first, or the game waits on the crash report.
+
 ## Planes and big rigs (shipped Dec 6)
 
-- Big rigs `semi`, `boxrig`, `logger`, `tanker` (Trucks & Buses.blend): about 9 t, soft springs,
-  diesel. `"hull_floor"` flattens the bottom of the collision hull so mud flaps don't drag.
+- Big rigs (Trucks & Buses.blend): now split into cabs and trailers (above). `"hull_floor"`
+  flattens the bottom of the collision hull so mud flaps don't drag.
 - Planes `bushplane`, `biplane`, `warbird`, `stealth` (Aircraft.blend), exported with
   `tools/blender/export_aircraft.py` (everything merged into `Body`; give the nose heading per
   plane; it prints the `"gear"` rows for the catalog). Flight lives in `Car._plane_physics`: GAS is

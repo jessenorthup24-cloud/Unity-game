@@ -24,6 +24,9 @@ var fx: CarFx
 var coins: Coins
 var ramps: Ramps
 var weather: Weather
+var fuel: Fuel
+var winch: Winch
+var trailers: Trailers
 var ready_to_play := false
 var found := {}
 
@@ -306,6 +309,18 @@ func _setup() -> void:
 	coins.name = "Coins"
 	add_child(coins)
 	print("coins: %d" % coins.setup(self))
+	fuel = Fuel.new()
+	fuel.name = "Fuel"
+	add_child(fuel)
+	print("gas stations: %d" % fuel.setup(self))
+	winch = Winch.new()
+	winch.name = "Winch"
+	winch.car = car
+	add_child(winch)
+	trailers = Trailers.new()
+	trailers.name = "Trailers"
+	add_child(trailers)
+	print("trailers: %d" % trailers.setup(self))
 	hud.set_coins(Wallet.coins(), false)
 	apply_quality()
 	CrashTrace.mark("first frames")
@@ -444,8 +459,11 @@ func respawn_on_road() -> void:
 	var nr := WorldData.nearest_road(car.global_position)
 	if not nr.is_empty():
 		place_car_on_road(nr[0], nr[1])
+	var towed := Car.load_fuel() < 0.1
+	if towed:
+		Car.add_fuel(0.1 - Car.fuel)   # the tow truck leaves a splash in the tank
 	if hud != null:
-		hud.show_toast("Back on the road", 1.5)
+		hud.show_toast("Towed back to the road with a splash of fuel" if towed else "Back on the road", 1.8 if towed else 1.5)
 
 
 func travel_to(pl: Dictionary) -> void:

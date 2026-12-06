@@ -224,6 +224,7 @@ func go() -> void:
 	sb.position = Vector3(0, pad_y - 1.0, 0)
 	root3.add_child(sb)
 	Car._ceiling = pad_y + 420.0
+	Car.fuel = 1.0   # a full tank whatever the saved settings say
 	car = Car.new()
 	car.spec = VehicleCatalog.LIST[0]
 	root3.add_child(car)

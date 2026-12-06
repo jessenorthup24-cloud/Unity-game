@@ -69,6 +69,22 @@ var traction_control := true
 var tc_active := 0.0       # >0 while the system is cutting power or catching a slide (HUD lamp)
 var _drift_hold := 0.0     # stability control waits a moment after the DRIFT button
 var light_mode := 0   # 0 auto, 1 on, 2 off
+# drivetrain and extras (switched from the HUD)
+var four_wd := false       # drive to all four wheels (resets to the vehicle's own layout on a change)
+var diff_lock := false     # locked: both wheels on an axle turn together (open: a lifted wheel spins)
+var park_brake := false    # holds every wheel; the HUD lets it off when you press GAS
+var nos_on := false        # nitrous switched on: burns while GAS is held, until the bottle is empty
+var nos_left := 1.0        # bottle, 0..1; refills slowly while off
+var nos_active := false
+var pitch_in := 0.0        # planes: yoke pitch, -1..1 (+ = nose up); 0 leaves it to UP/DOWN
+## Fuel, 0..1, shared by every vehicle and saved. A full tank is about TANK_SECONDS of normal
+## driving; flat out burns it nearly twice as fast, idling hardly at all. Empty: the engine stops.
+static var fuel := -1.0
+const TANK_SECONDS := 600.0
+const NOS_SECONDS := 8.0
+const NOS_REFILL := 45.0
+var _trac := [0.0, 0.0, 0.0, 0.0]   # grip each wheel had last step (open differential)
+var _fuel_save := 0.0
 
 # state
 var speed := 0.0          # signed forward speed m/s
@@ -187,6 +203,10 @@ func set_vehicle(s: Dictionary) -> void:
 	is_bike = s.kind == "bike"
 	is_plane = s.kind == "plane"
 	edge_turn = false
+	four_wd = String(s.get("drive", "awd")) == "awd"
+	diff_lock = false
+	nos_on = false
+	pitch_in = 0.0
 	_steer_front = 1.0
 	_steer_rear = 0.0
 	if model != null:
@@ -219,10 +239,7 @@ func set_vehicle(s: Dictionary) -> void:
 	max_steer = s.steer
 	grip_road = s.grip
 	grip_off = s.offroad
-	match String(s.get("drive", "awd")):
-		"fwd": front_share = 1.0
-		"rwd": front_share = 0.0
-		_: front_share = 0.4
+	_apply_drive()
 	model = Node3D.new()
 	model.name = "Model"
 	add_child(model)
@@ -326,6 +343,35 @@ func _morph_flash() -> void:
 		t.tween_property(rings[k], "scale", Vector3.ONE * (5.5 + k * 1.5), 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).set_delay(k * 0.06)
 	t.tween_property(ring_mat, "albedo_color:a", 0.0, 0.5).set_delay(0.08)
 	t.chain().tween_callback(root.queue_free)
+
+
+## Whether this vehicle has a 2WD/4WD switch and a differential lock (not bikes or planes).
+func has_drivetrain() -> bool:
+	return not is_bike and not is_plane
+
+
+func _apply_drive() -> void:
+	if four_wd:
+		front_share = 0.4
+	else:
+		front_share = 1.0 if String(spec.get("drive", "awd")) == "fwd" else 0.0
+
+
+func set_four_wd(on: bool) -> void:
+	four_wd = on
+	_apply_drive()
+
+
+static func load_fuel() -> float:
+	if fuel < 0.0:
+		fuel = clampf(float(Settings._c().get_value("state", "fuel", 1.0)), 0.0, 1.0)
+	return fuel
+
+
+static func add_fuel(amount: float) -> void:
+	load_fuel()
+	fuel = clampf(fuel + amount, 0.0, 1.0)
+	Settings._c().set_value("state", "fuel", fuel)
 
 
 func repair() -> void:
@@ -566,6 +612,27 @@ func _build_model(path: String) -> void:
 		var hull := ConvexPolygonShape3D.new()
 		hull.points = pts
 		cs.shape = hull
+	if spec.has("hitch"):
+		# tractor cab: the hull stops in front of the fifth wheel, and a low box covers the chassis
+		# behind it, so a trailer's front can swing over it
+		var hz: float = spec.hitch[2]
+		var hy: float = spec.hitch[1]
+		var front_pts := PackedVector3Array()
+		for p in (cs.shape as ConvexPolygonShape3D).points:
+			if p.z < hz - 1.3:
+				front_pts.append(p)
+		if front_pts.size() >= 4:
+			var fh := ConvexPolygonShape3D.new()
+			fh.points = front_pts
+			cs.shape = fh
+			var rear := CollisionShape3D.new()
+			var bx := BoxShape3D.new()
+			var z0 := hz - 1.3
+			bx.size = Vector3(size.x * 0.8, maxf(0.15, hy - 0.3 - floor_y), maxf(0.5, rear_z - z0))
+			rear.shape = bx
+			rear.position = Vector3(0, floor_y + bx.size.y * 0.5, (z0 + rear_z) * 0.5)
+			add_child(rear)
+			shapes.append(rear)
 	add_child(cs)
 	shapes.append(cs)
 	var r0: float = radius[0]
@@ -838,6 +905,8 @@ func _stability(dt: float, steer_angle: float, abs_speed: float) -> float:
 
 
 func engine_power() -> float:
+	if load_fuel() <= 0.0:
+		return 0.0
 	if damage == null:
 		return 1.0
 	var e := damage.engine
@@ -928,9 +997,29 @@ func _physics_process(dt: float) -> void:
 	drive *= power
 	# planes: the propeller or jet pushes the airframe; the wheels only roll and brake. BRAKE at a
 	# standstill on the ground backs up slowly (a tow) so a plane can't get stuck nose-in.
+	# nitrous: a stronger push and a higher top speed while it burns
+	nos_active = nos_on and nos_left > 0.0 and throttle_in > 0.1 and power > 0.0 and not reversing
+	if nos_active:
+		nos_left = maxf(0.0, nos_left - dt / NOS_SECONDS)
+		if nos_left <= 0.0:
+			nos_on = false
+	elif not nos_on:
+		nos_left = minf(1.0, nos_left + dt / NOS_REFILL)
+	var boost := 1.6 if nos_active else 1.0
+	drive *= boost
+	# fuel: a little at idle, most of it with the throttle open (twice the burn on nitrous)
+	if power > 0.0:
+		var burn := 0.1 + 1.8 * maxf(throttle_in, brake_in if reversing else 0.0)
+		fuel = maxf(0.0, fuel - dt / TANK_SECONDS * burn * (2.0 if nos_active else 1.0))
+	_fuel_save -= dt
+	if _fuel_save <= 0.0:
+		_fuel_save = 5.0
+		Settings._c().set_value("state", "fuel", fuel)
+	if park_brake:
+		drive = 0.0
 	var thrust := 0.0
 	if is_plane:
-		thrust = throttle_in * power
+		thrust = throttle_in * power * boost
 		if reversing and abs_speed < 3.0:
 			thrust = -0.15 * brake_in
 		drive = 0.0
@@ -956,7 +1045,7 @@ func _physics_process(dt: float) -> void:
 	var best_load := -1.0
 	var quarter := mass * 0.25
 	var fz0 := mass * 9.81 * 0.25
-	var top := top_speed if drive >= 0.0 else reverse_top
+	var top := (top_speed * (1.25 if nos_active else 1.0)) if drive >= 0.0 else reverse_top
 	var knee := top * 0.33
 	var curve := minf(1.0, knee / maxf(abs_speed, 0.5)) * (1.0 - pow(clampf(abs_speed / top, 0.0, 1.0), 6.0))
 	if drive < 0.0 and speed > 0.5:
@@ -1032,6 +1121,15 @@ func _physics_process(dt: float) -> void:
 			if absf(drive) > 0.0:
 				var share := front_share if front else 1.0 - front_share
 				var push := drive * engine_force * (1.0 if drive > 0.0 else 0.7) * curve * share * 0.5
+				# open differential: an axle pushes no harder than its weaker wheel can grip (plus a
+				# little), so a lifted or icy wheel spins and the axle stalls. Locked: each wheel
+				# pushes for itself.
+				if not diff_lock and not is_bike:
+					var mate: int = i ^ 1
+					var lo: float = minf(_trac[i], _trac[mate])
+					var hi: float = maxf(_trac[i], _trac[mate])
+					var lim := lo * 1.1 + hi * 0.2 + 150.0 * _mass_k
+					push = clampf(push, -lim, lim)
 				# traction control: never more push than the tire can take next to its cornering
 				# load (the GAS button is all or nothing). Holding DRIFT switches it off.
 				if traction_control and not hb:
@@ -1051,6 +1149,9 @@ func _physics_process(dt: float) -> void:
 			if not front and hb:
 				var stop2 := minf(brake_force * 0.3, absf(vf) * quarter / dt)
 				long_f -= signf(vf) * stop2
+			if park_brake:
+				# parking brake: every wheel held, as hard as the tire can grip
+				long_f -= vf * quarter / dt
 			# rolling resistance + soft ground drag
 			long_f -= clampf(vf, -1.0, 1.0) * spring_f * 0.013 + vf * quarter * DRAG[s] * 0.035 / (grip_off * grip_off if loose else 1.0)
 			if absf(drive) < 0.01 and brake < 0.01 and absf(thrust) < 0.01:
@@ -1086,6 +1187,7 @@ func _physics_process(dt: float) -> void:
 			if not front and hb and abs_speed > 4.0:
 				wheel_slip[i] = maxf(wheel_slip[i], 0.7)
 			slip_sum += wheel_slip[i]
+			_trac[i] = mu * spring_f
 			load_sum += spring_f
 			var at: Vector3 = hit.position + up * 0.1
 			var tire_f := fwd * f.x + side * f.y
@@ -1105,6 +1207,7 @@ func _physics_process(dt: float) -> void:
 			_spin[i] += spin_rate * dt
 		else:
 			grounded[i] = false
+			_trac[i] = 0.0
 			_last_comp[i] = 0.0
 			_had_contact[i] = false
 			_susp_len[i] = move_toward(_susp_len[i], rest_length, dt * 3.0)
@@ -1116,6 +1219,10 @@ func _physics_process(dt: float) -> void:
 	slip = clampf(slip_sum / maxf(1, down) * 1.4, 0.0, 1.0) if down > 0 else 0.0
 	load_factor = load_sum / (mass * 9.81)
 
+	# a locked differential fights the turn on grippy ground (the inside wheel has to scrub)
+	if diff_lock and down >= 3 and abs_speed > 2.0 and not LOOSE[main_surface]:
+		var yaw_r := angular_velocity.dot(up)
+		angular_velocity -= up * yaw_r * clampf(dt * 0.8, 0.0, 1.0)
 	# anti-roll bars (stiffer at the front: a little understeer, like a road car)
 	for axle in 2:
 		var l := axle * 2
@@ -1354,7 +1461,7 @@ func _plane_physics(dt: float, xf: Transform3D, thrust: float, down: int) -> voi
 	var lift := smoothstep(0.55, 1.0, v / stall)
 	if pos.y > ceiling:
 		lift *= clampf(1.0 - (pos.y - ceiling) / 40.0, 0.0, 1.0)
-	var pulling := handbrake_in
+	var pulling := handbrake_in or pitch_in > 0.1
 	if down > 0 and thrust < 0.3 and not pulling:
 		lift *= 0.35     # rolling out after touchdown: spoilers up, no bouncing back into the air
 	apply_central_force(up * mass * 9.81 * lift)
@@ -1370,6 +1477,8 @@ func _plane_physics(dt: float, xf: Transform3D, thrust: float, down: int) -> voi
 	var pitch := asin(clampf(fwd.y, -1.0, 1.0))
 	var steer := steer_in
 	var pitch_cmd := (1.0 if handbrake_in else 0.0) - brake_in
+	if absf(pitch_in) > 0.02:
+		pitch_cmd = pitch_in
 	# world edge: bank round toward the middle and level the nose
 	edge_turn = false
 	var half := WorldData.half - 260.0
@@ -1402,6 +1511,6 @@ func _plane_physics(dt: float, xf: Transform3D, thrust: float, down: int) -> voi
 		var turn := 1.6 * 9.81 * tan(clampf(bank, -1.3, 1.3)) / maxf(v, 12.0) * air
 		var want := right * pitch_rate + fwd * roll_rate - Vector3.UP * turn
 		angular_velocity = angular_velocity.lerp(want, clampf(dt * 5.0, 0.0, 1.0))
-	elif v > stall * 0.75 and pitch_cmd > 0.0:
+	elif v > stall * 0.75 and pitch_cmd > 0.0 and not park_brake:
 		# pull back on the take-off roll to lift the nose
 		angular_velocity += right * (0.45 * pitch_cmd - angular_velocity.dot(right)) * clampf(dt * 4.0, 0.0, 1.0)

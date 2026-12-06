@@ -29,8 +29,10 @@ const MENU_SETTINGS := [
 	["hq", "High graphics"], ["metric", "Units"],
 	["dayspeed", "Day cycle"], ["sound", "Sound"],
 	["haptics", "Vibration"], ["safe", "Safe mode"],
+	["wheel", "Steering wheel"],
 ]
-const BOOL_KEYS := ["toon", "weather", "tc", "tilt", "hq", "sound", "haptics", "safe"]
+const BOOL_KEYS := ["toon", "weather", "tc", "tilt", "hq", "sound", "haptics", "safe", "wheel"]
+const ART := "res://ui/icons/%s.png"
 
 var game: Game
 var car: Car
@@ -95,6 +97,22 @@ var _swap_idle := 0.0
 var _swap_cache := {}       # path -> loaded vehicle scene (kept so the switch never waits on disk)
 const SWAP_MAX := 6
 var rpm_bar: RpmBar
+var wheel_ctl: WheelCtl
+var drive_btn: HudButton
+var diff_btn: HudButton
+var park_btn: HudButton
+var nos_btn: HudButton
+var cruise_btn: HudButton
+var winch_btn: HudButton
+var hitch_btn: HudButton
+var fill_btn: HudButton
+var lights_btn: HudButton
+var fuel_icon: TextureRect
+var fuel_bar: ColorRect
+var fuel_lbl: Label
+var cruise_on := false
+var cruise_speed := 0.0
+var _cruise_i := 0.0
 var _coin_target := 0
 var _coin_shown := 0.0
 var _plus_amt := 0
@@ -133,6 +151,11 @@ class HudButton:
 	var held := false
 	var pulse := 0.0
 	var tap: Callable
+	var art: Texture2D                   # a whole drawn button (ui/icons): replaces the glass look
+	var art_on: Texture2D                # the lit version, shown while on or held
+	var on := false
+	var meter := -1.0                    # 0..1 draws a gauge strip under the art (NOS bottle)
+	var _state_drawn := ""
 	var icon_col := Color(1, 1, 1, 0.92):
 		set(v):
 			icon_col = v
@@ -161,12 +184,16 @@ class HudButton:
 		pulse = move_toward(pulse, 0.0, dt * 4.0)
 		scale = Vector2.ONE * (0.94 if held else 1.0)
 		var k := 1.0 if held else pulse
-		if k != _drawn or text + sub != _text_drawn:
+		var st := "%s%s%d" % [text, sub, int(on) + int(meter * 40.0) * 2]
+		if k != _drawn or st != _state_drawn:
 			_drawn = k
-			_text_drawn = text + sub
+			_state_drawn = st
 			queue_redraw()
 
 	func _draw() -> void:
+		if art != null:
+			_draw_art()
+			return
 		var k := 0.0 if no_tint else (1.0 if held else pulse)
 		var has_acc := accent.a > 0.0
 		var acc := accent if has_acc else Color(1, 1, 1)
@@ -206,6 +233,83 @@ class HudButton:
 			if sub != "":
 				var fs := int(font_size * 0.6)
 				draw_string(font, Vector2(0, y + fs * 1.25), sub, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, Color(tc.r, tc.g, tc.b, 0.75))
+
+
+	func _draw_art() -> void:
+		var tex := art_on if (on or held) and art_on != null else art
+		var ts := tex.get_size()
+		var label_h := font_size * 1.1 if text != "" else 0.0
+		var box := Vector2(size.x, size.y - label_h - (10.0 if meter >= 0.0 else 0.0))
+		var sc := minf(box.x / ts.x, box.y / ts.y)
+		var ds := ts * sc
+		draw_texture_rect(tex, Rect2((Vector2(size.x, box.y) - ds) * 0.5, ds), false)
+		if meter >= 0.0:
+			var w := size.x * 0.7
+			var r := Rect2((size.x - w) * 0.5, box.y + 2.0, w, 7.0)
+			draw_rect(r, Color(0, 0, 0, 0.5))
+			draw_rect(Rect2(r.position, Vector2(w * clampf(meter, 0.0, 1.0), r.size.y)), Color(0.35, 0.75, 1.0) if meter > 0.15 else Color(1.0, 0.4, 0.3))
+		if text != "" and font != null:
+			var tc := accent.lerp(Color.WHITE, 0.5) if accent.a > 0.0 else text_col
+			var y := size.y - font_size * 0.22
+			draw_string_outline(font, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, font_size, 6, Color(0, 0, 0, 0.75))
+			draw_string(font, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, font_size, tc)
+
+
+## On-screen steering wheel (drag it round with a thumb; it springs back), or for planes a yoke:
+## left and right roll, pull down to climb and push up to dive.
+class WheelCtl:
+	extends HudButton
+	var tex_wheel: Texture2D
+	var tex_wheel_on: Texture2D
+	var tex_yoke: Texture2D
+	var yoke := false
+	var steer := 0.0
+	var pitch := 0.0
+	var _grab_ang := 0.0
+	var _grab_steer := 0.0
+	var _grab_p := Vector2.ZERO
+	var _grab_pitch := 0.0
+	const LOCK := 2.36   # radians of wheel turn for full lock (135 degrees)
+
+	func grab(p: Vector2) -> void:
+		var c := get_global_rect().get_center()
+		_grab_ang = (p - c).angle()
+		_grab_steer = steer
+		_grab_p = p
+		_grab_pitch = pitch
+
+	func move(p: Vector2) -> void:
+		var r := get_global_rect()
+		if yoke:
+			steer = clampf(_grab_steer + (p.x - _grab_p.x) / (r.size.x * 0.4), -1.0, 1.0)
+			pitch = clampf(_grab_pitch + (p.y - _grab_p.y) / (r.size.y * 0.55), -1.0, 1.0)
+		else:
+			var a := (p - r.get_center()).angle()
+			steer = clampf(_grab_steer + wrapf(a - _grab_ang, -PI, PI) / LOCK, -1.0, 1.0)
+			_grab_ang = a
+			_grab_steer = steer
+
+	func _process(dt: float) -> void:
+		super(dt)
+		if not held:
+			steer = move_toward(steer, 0.0, dt * 4.0)
+			pitch = move_toward(pitch, 0.0, dt * 3.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		var c := size * 0.5
+		if yoke:
+			var ts := tex_yoke.get_size()
+			var sc := minf(size.x / ts.x, size.y / ts.y) * 0.92
+			draw_set_transform(c + Vector2(0, pitch * size.y * 0.12), steer * 0.5, Vector2.ONE * sc)
+			draw_texture(tex_yoke, -ts * 0.5)
+		else:
+			var tex := tex_wheel_on if held else tex_wheel
+			var ts := tex.get_size()
+			var sc := minf(size.x / ts.x, size.y / ts.y)
+			draw_set_transform(c, steer * LOCK, Vector2.ONE * sc)
+			draw_texture(tex, -ts * 0.5)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## A gold coin, drawn: rim, face, inner ring and a glint.
@@ -380,6 +484,17 @@ func button(parent: Control, circle: bool, col: Color, ax: float, ay: float, px:
 	return b
 
 
+## A button drawn from the ui/icons art: name.png, and name_on.png while on or held.
+func art_button(parent: Control, ax: float, ay: float, px: float, py: float, w: float, h: float, art: String, tap: Callable, text := "") -> HudButton:
+	var b := button(parent, false, Color(0, 0, 0, 0), ax, ay, px, py, w, h, "", text, tap)
+	b.art = load(ART % art)
+	if ResourceLoader.exists(ART % (art + "_on")):
+		b.art_on = load(ART % (art + "_on"))
+	b.font = _font_caps
+	b.font_size = 22
+	return b
+
+
 # ------------------------------------------------------------------------------ building
 func setup(g: Game) -> void:
 	game = g
@@ -441,20 +556,27 @@ func _apply_safe_area() -> void:
 func _build_controls() -> void:
 	var r := ctl_root
 	# steering (bottom-left)
-	steer_l = button(r, true, DARK, 0, 0, 170, 190, 250, 250, "left", "", Callable())
-	steer_r = button(r, true, DARK, 0, 0, 440, 190, 250, 250, "right", "", Callable())
+	steer_l = art_button(r, 0, 0, 170, 190, 230, 230, "left", Callable())
+	steer_r = art_button(r, 0, 0, 440, 190, 230, 230, "right", Callable())
 	steer_l.pad = 0.3
 	steer_r.pad = 0.3
-	# pedals (bottom-right): dark glass, each with its own accent
-	gas = button(r, false, DARK, 1, 0, -150, 230, 210, 340, "arrow", "GAS", Callable())
+	# or a steering wheel (a yoke in planes): Settings > Steering wheel
+	wheel_ctl = WheelCtl.new()
+	wheel_ctl.base_col = Color(0, 0, 0, 0)
+	wheel_ctl.tex_wheel = load(ART % "wheel")
+	wheel_ctl.tex_wheel_on = load(ART % "wheel_on")
+	wheel_ctl.tex_yoke = load(ART % "yoke")
+	wheel_ctl.pad = 0.12
+	r.add_child(wheel_ctl)
+	place(wheel_ctl, 0, 0, 280, 215, 380, 340)
+	controls.append(wheel_ctl)
+	# pedals (bottom-right): drawn pedals and a hand-brake lever, each with its label
+	gas = art_button(r, 1, 0, -150, 230, 210, 340, "pedal_gas", Callable(), "GAS")
 	gas.accent = C_GAS
-	brake = button(r, false, DARK, 1, 0, -390, 170, 210, 220, "", "BRAKE", Callable())
+	brake = art_button(r, 1, 0, -390, 170, 190, 240, "pedal_brake", Callable(), "BRAKE")
 	brake.accent = C_BRAKE
-	drift = button(r, true, DARK, 1, 0, -390, 400, 170, 170, "", "DRIFT", Callable())
+	drift = art_button(r, 1, 0, -390, 400, 190, 170, "handbrake", Callable(), "DRIFT")
 	drift.accent = C_DRIFT
-	for b in [gas, brake, drift]:
-		b.font = _font_caps
-		b.base_col = DARK.lerp(Color(b.accent.r, b.accent.g, b.accent.b, DARK.a), 0.14)
 	gas.pad = 0.2
 	brake.pad = 0.2
 	drift.pad = 0.1
@@ -463,26 +585,57 @@ func _build_controls() -> void:
 	var by := -70.0
 	var bs := 104.0
 	var gap := 120.0
-	button(r, true, DARK, 1, 1, bx, by, bs, bs, "menu", "", open_menu)
+	art_button(r, 1, 1, bx, by, bs, bs, "pause", open_menu)
 	button(r, true, DARK, 1, 1, bx - gap, by, bs, bs, "time", "", func() -> void:
 		game.sky.skip_ahead(3.0)
 		show_toast(game.sky.clock_text(), 1.6))
-	button(r, true, DARK, 1, 1, bx - gap * 2, by, bs, bs, "lights", "", func() -> void:
+	lights_btn = art_button(r, 1, 1, bx - gap * 2, by, bs, bs, "lights", func() -> void:
 		car.light_mode = (car.light_mode + 1) % 3
 		show_toast("Headlights: " + ["Auto", "On", "Off"][car.light_mode], 1.4))
 	garage_btn = button(r, true, DARK, 1, 1, bx - gap * 4, by, bs, bs, "", "", open_garage)
 	garage_btn.icon = _car_icon()
-	button(r, true, DARK, 1, 1, bx - gap * 3, by, bs, bs, "camera", "", func() -> void:
+	art_button(r, 1, 1, bx - gap * 3, by, bs, bs, "camera", func() -> void:
 		game.rig.next_mode()
 		show_toast("Camera: " + CameraRig.MODE_NAMES[game.rig.mode] + (". Drag to place it, it stays put" if game.rig.mode == CameraRig.FREE else ""), 1.8 if game.rig.mode == CameraRig.FREE else 1.2))
-	button(r, true, DARK, 1, 0, -150, 480, 110, 110, "horn", "", func() -> void:
+	art_button(r, 1, 0, -150, 480, 124, 96, "horn", func() -> void:
 		game.audio.horn()
 		game.ambient.startle(car.global_position, 70.0))
 	# traction control, one tap on and off
-	tc_btn = button(r, true, DARK, 1, 0, -150, 622, 104, 104, "", "TC", _toggle_tc)
-	tc_btn.font = _font_caps
-	tc_btn.font_size = 30
+	tc_btn = art_button(r, 1, 0, -150, 622, 124, 96, "tcs", _toggle_tc)
 	_refresh_tc_btn()
+	# drivetrain and extras: 2WD/4WD, diff lock, nitrous, cruise (right), parking brake, winch,
+	# hitch (left, over the steering)
+	drive_btn = art_button(r, 1, 0, -430, 622, 124, 96, "4wd", func() -> void:
+		car.set_four_wd(not car.four_wd)
+		show_toast("4WD: all four wheels drive" if car.four_wd else "2WD", 1.4))
+	diff_btn = art_button(r, 1, 0, -430, 764, 124, 96, "difflock", func() -> void:
+		car.diff_lock = not car.diff_lock
+		show_toast("Differential locked: both wheels turn together" if car.diff_lock else "Differential open", 1.6))
+	nos_btn = art_button(r, 1, 0, -290, 630, 96, 120, "nos", func() -> void:
+		if car.nos_left <= 0.02:
+			show_toast("Nitrous bottle empty, it refills while off", 1.6)
+			return
+		car.nos_on = not car.nos_on
+		show_toast("Nitrous armed: hold GAS" if car.nos_on else "Nitrous off", 1.2))
+	nos_btn.meter = 1.0
+	cruise_btn = art_button(r, 1, 0, -290, 764, 124, 96, "cruise", _toggle_cruise)
+	park_btn = art_button(r, 0, 0, 110, 440, 124, 96, "park", func() -> void:
+		car.park_brake = not car.park_brake
+		show_toast("Parking brake on" if car.park_brake else "Parking brake off", 1.2))
+	winch_btn = art_button(r, 0, 0, 250, 440, 124, 96, "winch", func() -> void:
+		var msg: String = game.winch.toggle() if game.winch != null else ""
+		if msg != "":
+			show_toast(msg, 1.8))
+	hitch_btn = art_button(r, 0, 0, 390, 440, 124, 96, "hitch", func() -> void:
+		if game.trailers != null:
+			show_toast(game.trailers.toggle(), 2.0))
+	hitch_btn.visible = false
+	fill_btn = button(r, false, Color(0.2, 0.62, 0.35, 0.9), 0.5, 0.5, 0, 200, 380, 110, "", "FILL UP", func() -> void:
+		if game.fuel != null:
+			show_toast(game.fuel.fill(), 2.2))
+	fill_btn.font = _font_caps
+	fill_btn.font_size = 34
+	fill_btn.visible = false
 	# switch vehicle on the move: opens a strip of your vehicles, the game keeps running
 	swap_btn = button(r, true, DARK, 1, 0, -150, 764, 104, 104, "", "SWAP", toggle_swap)
 	swap_btn.font = _font_caps
@@ -580,6 +733,28 @@ func _build_controls() -> void:
 	rpm_bar = RpmBar.new()
 	sp.add_child(rpm_bar)
 	place(rpm_bar, 0.5, 0.5, 0, -52, 300, 10)
+	# fuel gauge, left of the speedometer
+	var fp := panel(r, GLASS, 24)
+	place(fp, 0.5, 0, -262, 96, 132, 150)
+	fuel_icon = TextureRect.new()
+	fuel_icon.texture = load(ART % "fuel")
+	fuel_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fuel_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	fuel_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fp.add_child(fuel_icon)
+	place(fuel_icon, 0.5, 1, 0, -50, 100, 74)
+	var track := ColorRect.new()
+	track.color = Color(1, 1, 1, 0.14)
+	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fp.add_child(track)
+	place(track, 0.5, 0, 0, 44, 100, 12)
+	fuel_bar = ColorRect.new()
+	fuel_bar.color = Color(0.4, 0.9, 0.5)
+	fuel_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	track.add_child(fuel_bar)
+	fuel_bar.size = Vector2(100, 12)
+	fuel_lbl = label(fp, "100%", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.85), true, false)
+	place(fuel_lbl, 0.5, 0, 0, 20, 120, 28)
 	# reset (shows when stuck)
 	reset_btn = button(r, false, Color(0.95, 0.5, 0.15, 0.88), 0.5, 0.5, 0, -60, 330, 110, "reset", "FLIP BACK", func() -> void: game.flip_upright())
 	reset_btn.visible = false
@@ -597,9 +772,25 @@ func _refresh_tc_btn() -> void:
 	if tc_btn == null:
 		return
 	var on: bool = Settings.get_v("tc")
-	tc_btn.accent = C_TC if on else Color(0.62, 0.66, 0.72)
-	tc_btn.sub = "ON" if on else "OFF"
+	tc_btn.art = load(ART % ("tcs" if on else "tcsoff"))
+	tc_btn.art_on = load(ART % ("tcs_on" if on else "tcsoff_on"))
+	tc_btn.on = on
 	tc_btn.queue_redraw()
+
+
+func _toggle_cruise() -> void:
+	if cruise_on:
+		cruise_on = false
+		show_toast("Cruise control off", 1.2)
+		return
+	if car.speed < 3.0:
+		show_toast("Get moving first, then set cruise control", 1.6)
+		return
+	cruise_on = true
+	cruise_speed = car.speed
+	_cruise_i = 0.0
+	var metric: bool = Settings.get_v("metric")
+	show_toast("Cruise control: %d %s. BRAKE cancels" % [roundi(car.speed_kmh() * (1.0 if metric else 0.621371)), "km/h" if metric else "mph"], 1.8)
 
 
 func _build_toasts() -> void:
@@ -714,7 +905,7 @@ func _build_menu(root: Control) -> void:
 	for i in MENU_SETTINGS.size():
 		var col := i % 2
 		var row := i / 2
-		_menu_tile(p, gx + col * 434.0, -233.0 - row * 94.0, MENU_SETTINGS[i][0], MENU_SETTINGS[i][1])
+		_menu_tile(p, gx + col * 434.0, -233.0 - row * 88.0, MENU_SETTINGS[i][0], MENU_SETTINGS[i][1])
 	var hint := label(p, "Find every place on the island. Hold DRIFT to slide; turn traction control off for powerslides.", 24, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.5), false, false)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	place(hint, 0.5, 0, 0, 66, 1400, 40)
@@ -735,6 +926,11 @@ func _toggle(key: String) -> void:
 			Settings.set_v(key, (int(Settings.get_v(key)) + 1) % HORIZON.size())
 		_:
 			Settings.set_v(key, not Settings.get_v(key))
+	# tilt steering and the steering wheel are either-or
+	if key == "wheel" and Settings.get_v("wheel"):
+		Settings.set_v("tilt", false)
+	elif key == "tilt" and Settings.get_v("tilt"):
+		Settings.set_v("wheel", false)
 	if key == "safe":
 		Settings.set_v("safe_auto", false)
 	if key == "hq" or key == "safe":
@@ -766,8 +962,10 @@ func _refresh_menu() -> void:
 		# tilt options only matter with tilt steering on
 		(t[0] as HudButton).modulate.a = 0.45 if (k == "tilt_sens" or k == "horizon") and not tilt else 1.0
 	menu_rows["garage"].text = "Garage: " + str(car.spec.get("name", "Wagon"))
-	steer_l.visible = not tilt
-	steer_r.visible = not tilt
+	var wheel: bool = Settings.get_v("wheel")
+	steer_l.visible = not tilt and not wheel
+	steer_r.visible = not tilt and not wheel
+	wheel_ctl.visible = wheel
 	_refresh_tc_btn()
 	var ver := menu_root.find_child("Version", true, false) as Label
 	var up := get_node_or_null("/root/Updater")
@@ -1199,6 +1397,8 @@ func _hit(p: Vector2) -> HudButton:
 func _press(id: int, p: Vector2) -> void:
 	var c := _hit(p)
 	fingers[id] = c
+	if c is WheelCtl:
+		(c as WheelCtl).grab(p)
 	if c != null:
 		c.pulse = 1.0
 		if c.tap.is_valid():
@@ -1214,6 +1414,9 @@ func _drag(id: int, p: Vector2, delta: Vector2) -> void:
 	if c == null:
 		if not menu_open and not map_open and game.rig != null:
 			game.rig.orbit(delta)
+		return
+	if c is WheelCtl:
+		(c as WheelCtl).move(p)
 		return
 	# allow sliding a thumb between paired controls
 	if c == steer_l or c == steer_r:
@@ -1309,9 +1512,22 @@ func _drive_input(dt: float) -> void:
 	var kb_brake := Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
 	var kb_steer := (1.0 if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) else 0.0)
 	var want_gas := gas.held or kb_gas
-	_throttle = move_toward(_throttle, 1.0 if want_gas else 0.0, dt * (4.0 if want_gas else 8.0))
+	var want_brake := brake.held or kb_brake
+	if car.park_brake and want_gas:
+		car.park_brake = false
+		show_toast("Parking brake off", 1.0)
+	if cruise_on and (want_brake or car.speed < 1.0):
+		cruise_on = false
+		show_toast("Cruise control off", 1.0)
+	if cruise_on and not want_gas:
+		# hold the set speed: a little integral so hills don't pull it down
+		var err := cruise_speed - car.speed
+		_cruise_i = clampf(_cruise_i + err * dt * 0.08, -0.3, 0.6)
+		_throttle = move_toward(_throttle, clampf(0.2 + err * 0.35 + _cruise_i, 0.0, 1.0), dt * 3.0)
+	else:
+		_throttle = move_toward(_throttle, 1.0 if want_gas else 0.0, dt * (4.0 if want_gas else 8.0))
 	car.throttle_in = _throttle
-	car.brake_in = 1.0 if brake.held or kb_brake else 0.0
+	car.brake_in = 1.0 if want_brake else 0.0
 	car.handbrake_in = drift.held or Input.is_key_pressed(KEY_SPACE)
 	# planes: DRIFT pulls the nose up, and in the air BRAKE pushes it down
 	var up_txt := "UP" if car.is_plane else "DRIFT"
@@ -1323,7 +1539,12 @@ func _drive_input(dt: float) -> void:
 		brake.text = down_txt
 		brake.queue_redraw()
 	var steer := 0.0
-	if Settings.get_v("tilt"):
+	car.pitch_in = 0.0
+	if Settings.get_v("wheel"):
+		steer = wheel_ctl.steer
+		if car.is_plane:
+			car.pitch_in = wheel_ctl.pitch
+	elif Settings.get_v("tilt"):
 		# gravity across the screen (landscape, already turned to match the screen): the right
 		# edge down reads positive x, and that steers right
 		var a := Input.get_accelerometer()
@@ -1339,11 +1560,52 @@ func _drive_input(dt: float) -> void:
 	car.steer_in = steer
 
 
+## The drivetrain and extras buttons, the fuel gauge and the FILL UP button follow the vehicle.
+func _update_extras() -> void:
+	var drv := car.has_drivetrain()
+	drive_btn.visible = drv
+	diff_btn.visible = drv
+	if drv:
+		var want := "4wd" if car.four_wd else "2wd"
+		if not drive_btn.art.resource_path.ends_with(want + ".png"):
+			drive_btn.art = load(ART % want)
+			drive_btn.art_on = load(ART % (want + "_on"))
+		drive_btn.on = car.four_wd
+		diff_btn.on = car.diff_lock
+	park_btn.on = car.park_brake
+	nos_btn.on = car.nos_on
+	nos_btn.meter = car.nos_left
+	cruise_btn.on = cruise_on
+	lights_btn.on = car.lights_on
+	var w = game.winch
+	winch_btn.visible = w != null and w.available()
+	winch_btn.on = w != null and w.attached
+	var tr = game.trailers
+	hitch_btn.visible = tr != null and tr.button_visible()
+	hitch_btn.on = tr != null and tr.hitched != null
+	wheel_ctl.yoke = car.is_plane
+	var f := Car.load_fuel()
+	fuel_bar.size.x = 100.0 * f
+	fuel_bar.color = Color(0.4, 0.9, 0.5) if f > 0.2 else (Color(1.0, 0.75, 0.25) if f > 0.08 else Color(1.0, 0.32, 0.28))
+	fuel_lbl.text = "%d%%" % roundi(f * 100.0)
+	var low := f < 0.15 and fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.6
+	var ft: Texture2D = load(ART % ("fuel_on" if low else "fuel"))
+	if fuel_icon.texture != ft:
+		fuel_icon.texture = ft
+	var fu = game.fuel
+	var show_fill: bool = fu != null and fu.at_station >= 0 and f < 0.99 and not (menu_open or map_open or garage_open)
+	fill_btn.visible = show_fill
+	if show_fill:
+		fill_btn.text = "FILL UP  %d" % fu.fill_cost()
+		fill_btn.sub = "coins"
+
+
 func _update_hud(dt: float) -> void:
 	if swap_open:
 		_swap_idle -= dt
 		if _swap_idle <= 0.0:
 			close_swap()
+	_update_extras()
 	var metric: bool = Settings.get_v("metric")
 	var spd := car.speed_kmh() if metric else car.speed_kmh() * 0.621371
 	speed_lbl.text = str(roundi(spd))

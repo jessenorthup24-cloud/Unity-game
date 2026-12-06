@@ -4,10 +4,11 @@ class_name Settings
 ## safe (lighter graphics, no particle weather; switched on automatically after a failed launch),
 ## tc (traction and stability control), toon (cartoon look: banded light, flat shade, bold colors),
 ## weather (changing weather; off keeps it clear), tilt_sens (0-3, Low to Max),
-## horizon (camera roll with the phone when tilt steering: 0 off, 1 half, 2 full).
+## horizon (camera roll with the phone when tilt steering: 0 off, 1 half, 2 full),
+## wheel (an on-screen steering wheel, or a yoke in planes, instead of the arrow buttons).
 
 const PATH := "user://settings.cfg"
-const DEFAULTS := {"tilt": false, "metric": false, "hq": true, "haptics": true, "sound": true, "dayspeed": 1, "cam": 0, "safe": false, "vehicle": "classic", "tc": true, "toon": true, "weather": true, "tilt_sens": 1, "horizon": 1, "safe_auto": false, "gfx_v2": false, "recent": ""}
+const DEFAULTS := {"tilt": false, "metric": false, "hq": true, "haptics": true, "sound": true, "dayspeed": 1, "cam": 0, "safe": false, "vehicle": "classic", "tc": true, "toon": true, "weather": true, "tilt_sens": 1, "horizon": 1, "safe_auto": false, "gfx_v2": false, "recent": "", "wheel": false}
 static var _cfg: ConfigFile
 static var _last_buzz := 0.0
 

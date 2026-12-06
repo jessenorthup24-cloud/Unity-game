@@ -25,6 +25,7 @@ func _make_pad() -> void:
 	sb.add_child(cs)
 	sb.position = Vector3(0, pad_y - 1.0, 0)
 	root3.add_child(sb)
+	Car.fuel = 1.0   # a full tank whatever the saved settings say
 	car = Car.new()
 	root3.add_child(car)
 
