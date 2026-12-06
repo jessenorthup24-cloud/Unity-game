@@ -65,6 +65,29 @@ jobs:
           fi
           tools/private_assets.sh unpack
 
+      - name: Unlock the release signing key
+        env:
+          ASSETS_KEY: ${{ secrets.ASSETS_KEY }}
+        run: |
+          if [ ! -f signing_key.bin ]; then
+            # First run after the key change: make the key once and save it (encrypted) before anything is signed,
+            # so no release is ever signed with a key that wasn't kept.
+            tools/signing_key.sh make
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add signing_key.bin
+            git commit -m "Add the encrypted release signing key"
+            if ! git push origin HEAD:${{ github.ref_name }}; then
+              echo "::error::Couldn't save the new signing key to the repo (the branch moved). Nothing was published; the next push will try again."
+              exit 1
+            fi
+          fi
+          tools/signing_key.sh unpack
+          KS_PW=$(cat .signing/password)
+          echo "::add-mask::$KS_PW"
+          echo "KEYSTORE_FILE=$PWD/.signing/backroads.keystore" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASS=$KS_PW" >> "$GITHUB_ENV"
+
       - name: Bake the island and build the APK
         env:
           GODOT: /home/runner/godot/godot

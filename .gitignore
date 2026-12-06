@@ -12,3 +12,9 @@ tools/*.jar
 /sfx/
 /packs/
 /animals/
+
+# release signing key: only the encrypted signing_key.bin is committed
+Keystore/
+.signing/
+*.keystore
+*.jks
