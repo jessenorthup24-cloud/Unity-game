@@ -31,7 +31,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 albedo = COLOR.rgb * tint.rgb;
+	vec3 albedo = toon_albedo(COLOR.rgb * tint.rgb);
 	float expo = COLOR.a * exposure_mul;
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	// breaking surf along the shoreline
@@ -43,7 +43,7 @@ void fragment() {
 	}
 	float up = wn.y;
 	vec3 amb = up > 0.0 ? mix(br_amb_eq.rgb, br_amb_sky.rgb, up) : mix(br_amb_eq.rgb, br_amb_ground.rgb, -up);
-	amb *= mix(0.16, 1.0, expo);
+	amb = toon_amb(amb) * mix(0.16, 1.0, expo);
 	float g = UV.y;
 	vec3 emis = g > 1.0 ? albedo * (g - 1.0) : mix(albedo, br_glow_tint.rgb, 0.65) * (g * br_night_glow * 1.7);
 	emis += albedo * glow_boost;

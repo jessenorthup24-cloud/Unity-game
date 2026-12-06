@@ -17,7 +17,7 @@ After that the game updates itself: every push to `main` builds a new release, a
 - Coins: about 2,500 gold coins along the roads, off-road and around the places to find, back 5 minutes after
   you grab them, plus coins for big air, drifts and speed runs (lost if you crash before the trick ends)
 - A car shop: you start in the Backroads Wagon and buy the rest with coins (800 to 15,000)
-- Cel shading: banded light and ink outlines (Cel shading in the menu turns it off)
+- Cartoon look: hard light bands, one flat cool shade tone and bolder colors (Cel shading in the menu turns it off)
 - A garage of 28 vehicles: supercars (track hypercar, V12 supercar, turbo berlinetta, flat-six turbo), tuners and
   drifters, muscle and pony cars, classics (stainless gull-wing coupe, gentleman's GT, fifties pickup), off-roaders
   (desert runner, six-wheel 4x4, boxy 4x4, big utility 4x4, trail jeep, monster truck), the Backroads wagon, vans,

@@ -42,7 +42,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 albedo = texture(albedo_tex, UV).rgb * tint.rgb;
+	vec3 albedo = toon_albedo(texture(albedo_tex, UV).rgb * tint.rgb);
 	vec4 orm = texture(orm_tex, UV);
 	float rough = mix(0.8, orm.g, has_orm);
 	float metal = orm.b * has_orm;
@@ -63,11 +63,14 @@ void fragment() {
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	float up = wn.y;
 	vec3 amb = up > 0.0 ? mix(br_amb_eq.rgb, br_amb_sky.rgb, up) : mix(br_amb_eq.rgb, br_amb_ground.rgb, -up);
-	amb *= mix(0.16, 1.0, expo);
+	amb = toon_amb(amb) * mix(0.16, 1.0, expo);
 	float shine = clamp((1.0 - rough) * 0.9 + metal * 0.25, 0.0, 1.0);
 	vec3 V = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	float fres = pow(1.0 - clamp(dot(wn, V), 0.0, 1.0), 4.0);
 	vec3 extra = br_amb_sky.rgb * fres * shine * 0.45 * expo;
+	// cartoon: a crisp bright rim along the body's edges instead of the soft sheen
+	float rim = smoothstep(0.62, 0.68, 1.0 - clamp(dot(wn, V), 0.0, 1.0)) * clamp(up + 0.4, 0.0, 1.0);
+	extra = mix(extra, albedo * br_amb_sky.rgb * rim * 0.55 * expo, br_toon);
 	vec3 emis = vec3(0.0);
 	if (is_light > 0.5) {
 		if (smashed) {

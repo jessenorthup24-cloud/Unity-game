@@ -12,13 +12,31 @@ global uniform vec4 br_light_col;     // rgb = sun/moon color * intensity
 global uniform vec4 br_sky_horizon;
 global uniform vec4 br_fog;           // rgb fog color, a = max amount
 global uniform vec4 br_fog_params;    // x start, y end
-global uniform float br_toon;         // 1 = cel shading (banded light + ink outlines), 0 = smooth
+global uniform float br_toon;         // 1 = cartoon look, 0 = smooth low-poly
 
-// Cel shading: direct light (sun term with its shadow) falls into three flat bands, lit / half /
-// shade, with narrow soft steps so the band edges don't crawl on a phone screen.
+// Cartoon look (setting "Cel shading"). Three things make it read as a cartoon rather than lit
+// low-poly: direct light (sun term with its shadow) snaps to two hard tones with a thin half-tone
+// step between them, the fill light is one flat color instead of a gradient by facing, so a whole
+// side of a hill or a car is a single tone, and colors are pushed bolder and more saturated with
+// shadows tinted cool. The steps are narrow but soft so band edges don't crawl on a phone screen.
 float toon(float x) {
-	float b = smoothstep(0.04, 0.10, x) * 0.62 + smoothstep(0.42, 0.48, x) * 0.38;
+	float b = smoothstep(0.20, 0.25, x) * 0.6 + smoothstep(0.50, 0.55, x) * 0.55;
 	return mix(x, b, br_toon);
+}
+
+// Bolder colors: more saturation and a little more contrast.
+vec3 toon_albedo(vec3 c) {
+	float l = dot(c, vec3(0.299, 0.587, 0.114));
+	vec3 s = mix(vec3(l), c, 1.25);
+	s = (s - 0.5) * 1.06 + 0.5;
+	return mix(c, clamp(s, 0.0, 1.0), br_toon);
+}
+
+// Fill light: one flat, slightly cool and darker tone whatever the facing, so shade reads as a
+// solid shadow color.
+vec3 toon_amb(vec3 amb) {
+	vec3 flat_amb = mix(br_amb_eq.rgb, br_amb_sky.rgb, 0.55) * vec3(0.70, 0.76, 0.98);
+	return mix(amb, flat_amb, br_toon);
 }
 
 // Colors are authored in gamma space. Forward/Mobile want linear ALBEDO/EMISSION, while the
