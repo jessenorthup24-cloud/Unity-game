@@ -45,6 +45,9 @@ func setup(g: Game) -> int:
 	_place_on_roads(rng)
 	_place_offroad(rng)
 	_place_at_places()
+	if g.ramps:
+		for p in g.ramps.coin_spots:
+			_add(p)
 	back_at.resize(pos.size())
 	_build_meshes()
 	car.impact.connect(_on_impact)

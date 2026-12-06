@@ -22,6 +22,7 @@ var loose: LooseProps
 var traffic: Traffic
 var fx: CarFx
 var coins: Coins
+var ramps: Ramps
 var weather: Weather
 var ready_to_play := false
 var found := {}
@@ -297,6 +298,10 @@ func _setup() -> void:
 	add_child(hud)
 	hud.setup(self)
 	hud.visible = false
+	ramps = Ramps.new()
+	ramps.name = "Ramps"
+	add_child(ramps)
+	print("ramps: %d" % ramps.setup())
 	coins = Coins.new()
 	coins.name = "Coins"
 	add_child(coins)

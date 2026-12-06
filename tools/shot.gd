@@ -22,6 +22,14 @@ func run(which: Array) -> void:
 	var world: Node3D = load("res://world/world.scn").instantiate()
 	root.add_child(world)
 	PackLib.spawn_all(world)
+	if OS.get_environment("SHOT_RAMPS") != "":
+		var ramps := Ramps.new()
+		root.add_child(ramps)
+		print("ramps in shot: ", ramps.setup())
+		for k in mini(6, ramps.spots.size()):
+			var o := ramps.spots[k].origin
+			var f := -ramps.spots[k].basis.z.normalized()
+			print("ramp %d at %.0f,%.0f,%.0f dir %.2f,%.2f" % [k, o.x, o.y, o.z, f.x, f.z])
 	if OS.get_environment("SHOT_COINS") != "":
 		# the pickup coins, placed as in the game (no car, so nothing gets collected)
 		var coins := Coins.new()

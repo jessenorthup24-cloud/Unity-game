@@ -16,6 +16,8 @@ After that the game updates itself: every push to `main` builds a new release, a
   Frostpeak Tunnel, ski lodge and chairlift, frozen lake, observatory, radio tower, wind farm, ice cave, waterfall, ...)
 - Coins: about 840 gold coins worth 10 each, in short lines along the roads, trails over hill crests off-road
   and rings around the places to find, back 5 minutes after you grab them, plus coins for big air, drifts and speed runs (lost if you crash before the trick ends)
+- Jump ramps: striped kickers beside straight roads (facing the traffic on that side) and big ones out in
+  the desert, each with a few coins over the landing
 - A car shop: you start in the Backroads Wagon and buy the rest with coins (800 to 15,000)
 - Cartoon look: hard light bands, one flat cool shade tone and bolder colors (Cel shading in the menu turns it off)
 - A garage of 28 vehicles: supercars (track hypercar, V12 supercar, turbo berlinetta, flat-six turbo), tuners and
@@ -92,7 +94,7 @@ Code map:
 - `scripts/hud.gd`: touch controls, minimap, map, menu; `scripts/ambient.gd`: wildlife and weather
 - `scripts/traffic.gd`: traffic on the highways and boats at sea; `scripts/train.gd`: the railway
 - `scripts/game_audio.gd`: sound mixing; `scripts/updater.gd`: over-the-air updates; `scripts/world_data.gd`: world queries
-- `scripts/coins.gd`: coins and trick earnings; `scripts/wallet.gd`: coins and owned vehicles; `scripts/toon.gd`: cel shading
+- `scripts/ramps.gd`: jump ramps; `scripts/coins.gd`: coins and trick earnings; `scripts/wallet.gd`: coins and owned vehicles; `scripts/toon.gd`: cel shading
 - `shaders/`: flat-shaded world, water, sky, light halos, beams, particles, coins
 - `tools/route_test.gd`: drives through caves, over road edges and across junctions; `worldgen --diagnose` checks the map
 
