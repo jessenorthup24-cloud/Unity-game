@@ -48,8 +48,9 @@ func _ready() -> void:
 		# the last launch died: show what we know, and go easy on the phone if it died early
 		var early := not prev.begins_with("playing") or CrashTrace.seconds_in(prev) < 90
 		if early:
+			# safe mode for this start; it switches itself off after a few stable minutes
 			Settings.set_v("safe", true)
-			Settings.set_v("hq", false)
+			Settings.set_v("safe_auto", true)
 		var sys := ExitInfo.previous_exit()
 		_crash_report = "Last launch closed during: %s\n%sScreenshot this for Claude.\n\n%s" % [
 			prev, "Starting in safe mode. " if early else "",
@@ -58,6 +59,13 @@ func _ready() -> void:
 		if f != null:
 			f.store_string(_crash_report)
 		print(_crash_report)
+	# High graphics is the default. Older builds switched it off for good after any early exit
+	# (closing the game to install an update counted), so put it back once.
+	if not Settings.get_v("gfx_v2"):
+		Settings.set_v("gfx_v2", true)
+		Settings.set_v("hq", true)
+		if prev == "":
+			Settings.set_v("safe", false)
 	CrashTrace.mark("boot")
 	_build_loading()
 	if _crash_report != "":
@@ -181,6 +189,11 @@ func _process(dt: float) -> void:
 	_beat -= dt
 	if _beat <= 0.0:
 		_beat = 1.0
+		if _play_time > 180.0 and Settings.get_v("safe_auto"):
+			Settings.set_v("safe_auto", false)
+			Settings.set_v("safe", false)
+			apply_quality()
+			hud.show_toast("Graphics back to full quality", 2.5)
 		CrashTrace.mark("playing %ds near %s (%s, %d km/h, %d fps, %d MB, %d objects)" % [int(_play_time),
 			WorldData.area_name(car.global_position), car.spec.get("id", "?"), int(car.speed_kmh()),
 			Engine.get_frames_per_second(), int(OS.get_static_memory_usage() / 1048576),

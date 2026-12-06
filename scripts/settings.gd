@@ -7,7 +7,7 @@ class_name Settings
 ## horizon (camera roll with the phone when tilt steering: 0 off, 1 half, 2 full).
 
 const PATH := "user://settings.cfg"
-const DEFAULTS := {"tilt": false, "metric": false, "hq": true, "haptics": true, "sound": true, "dayspeed": 1, "cam": 0, "safe": false, "vehicle": "classic", "tc": true, "toon": true, "weather": true, "tilt_sens": 1, "horizon": 1}
+const DEFAULTS := {"tilt": false, "metric": false, "hq": true, "haptics": true, "sound": true, "dayspeed": 1, "cam": 0, "safe": false, "vehicle": "classic", "tc": true, "toon": true, "weather": true, "tilt_sens": 1, "horizon": 1, "safe_auto": false, "gfx_v2": false}
 static var _cfg: ConfigFile
 static var _last_buzz := 0.0
 

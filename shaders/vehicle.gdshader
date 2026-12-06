@@ -81,9 +81,9 @@ void fragment() {
 		}
 	}
 	extra += br_amb_sky.rgb * fres * 0.5 * br_weather.w * expo;   // rain-slick paint
-	float hz = haze_amount(VERTEX);
+	float hz = haze_amount(VERTEX, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).y);
 	ALBEDO = to_lin(albedo * (1.0 - metal * 0.35) * (1.0 - hz));
-	EMISSION = to_lin((albedo * amb + emis + extra) * (1.0 - hz) + br_fog.rgb * hz);
+	EMISSION = to_lin((albedo * amb + emis + extra) * (1.0 - hz) + haze_color() * hz);
 	v_shine = shine * expo;
 }
 

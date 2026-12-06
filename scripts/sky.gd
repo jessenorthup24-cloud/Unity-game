@@ -11,8 +11,8 @@ var night := 0.0
 var sun_elevation := 0.0
 var region_fog := 0.0
 var _save_timer := 0.0
-const FOG_START := 140.0
-const FOG_END := 760.0
+const FOG_START := 95.0
+const FOG_END := 600.0
 
 
 func _ready() -> void:
@@ -135,7 +135,7 @@ func apply(dt: float) -> void:
 		var p := car.global_position
 		var w := WorldData.weights(p.x, p.z)
 		if w[0] > 0.5:
-			target_region = (w[0] - 0.5) * 2.0
+			target_region = (w[0] - 0.5) * 1.2
 			region_tint = fog.lerp(Color(0.95, 0.8, 0.62), 0.35 * day)
 		elif -p.z > 330.0 or p.y > WorldData.snow_line(p.z):
 			target_region = 1.0
@@ -172,8 +172,9 @@ func apply(dt: float) -> void:
 
 	var fs := lerpf(70.0, FOG_START, day)
 	var fe := lerpf(520.0, FOG_END, day)
-	fs = lerpf(fs, fs * 0.6, region_fog * 0.5)
-	fe = lerpf(fe, fe * 0.8, region_fog * 0.5)
+	# up in the mountains (and out in the desert) the air closes in: alpine mist, dusty haze
+	fs = lerpf(fs, fs * 0.3, region_fog * 0.8)
+	fe = lerpf(fe, fe * 0.5, region_fog * 0.8)
 	fs *= 1.0 - clampf(wf * 0.85 + wr * 0.35 + wc * 0.1, 0.0, 0.9)
 	fe *= 1.0 - clampf(wf * 0.72 + wr * 0.4 + wc * 0.1, 0.0, 0.8)
 	fog = fog.lerp(Color(0.8, 0.83, 0.87) * lerpf(0.08, 0.95, day), maxf(wc * 0.6, wf * 0.8))

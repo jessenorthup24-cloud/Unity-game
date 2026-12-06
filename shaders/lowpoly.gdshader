@@ -57,9 +57,9 @@ void fragment() {
 	float wetk = br_weather.w * smoothstep(0.55, 0.9, wn.y) * expo;
 	albedo *= 1.0 - 0.3 * wetk;
 	extra += br_amb_sky.rgb * pow(1.0 - clamp(dot(wn, V), 0.0, 1.0), 3.0) * 0.6 * wetk;
-	float hz = haze_amount(VERTEX);
+	float hz = haze_amount(VERTEX, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).y);
 	ALBEDO = to_lin(albedo * (1.0 - hz));
-	EMISSION = to_lin((albedo * amb + emis + extra) * (1.0 - hz) + br_fog.rgb * hz);
+	EMISSION = to_lin((albedo * amb + emis + extra) * (1.0 - hz) + haze_color() * hz);
 	v_expo = expo;
 	v_shine = spec;
 }

@@ -716,6 +716,8 @@ func _toggle(key: String) -> void:
 			Settings.set_v(key, (int(Settings.get_v(key)) + 1) % HORIZON.size())
 		_:
 			Settings.set_v(key, not Settings.get_v(key))
+	if key == "safe":
+		Settings.set_v("safe_auto", false)
 	if key == "hq" or key == "safe":
 		game.apply_quality()
 	if key == "tc":

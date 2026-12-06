@@ -10,6 +10,7 @@ global uniform vec4 br_shore;         // x sea level, z foam strength
 global uniform vec4 br_light_dir;     // xyz = direction towards the sun/moon
 global uniform vec4 br_light_col;     // rgb = sun/moon color * intensity
 global uniform vec4 br_sky_horizon;
+global uniform vec4 br_sky_top;
 global uniform vec4 br_fog;           // rgb fog color, a = max amount
 global uniform vec4 br_fog_params;    // x start, y end
 global uniform vec4 br_weather;       // x cloud, y rain, z fog, w wet ground (scripts/weather.gd)
@@ -34,9 +35,18 @@ float toon_light(float ndl, float att) {
 // Aerial perspective: things fade gently toward the fog color with distance, starting close, so
 // hills and tree lines separate into layers instead of all reading at the same strength. (The
 // engine's own fog then closes in much further out.) Returns how much to fade.
-float haze_amount(vec3 view_pos) {
+// Distance takes on the blue of the sky a little, so far ridges read as far even when they are
+// snow white.
+vec3 haze_color() {
+	return mix(br_fog.rgb, br_sky_top.rgb, 0.32 * (1.0 - br_weather.x * 0.8));
+}
+
+// High ground far away (the mountains) gets an extra layer of mist so peaks stand back.
+float haze_amount(vec3 view_pos, float world_y) {
 	float d = length(view_pos);
-	return smoothstep(15.0, 480.0, d) * 0.34 * (1.0 - br_night * 0.75);
+	float h = smoothstep(12.0, 420.0, d) * 0.46;
+	h += smoothstep(40.0, 190.0, world_y) * smoothstep(70.0, 380.0, d) * 0.28;
+	return min(h, 0.7) * (1.0 - br_night * 0.7);
 }
 
 // Bolder colors: more saturation and a little more contrast.
