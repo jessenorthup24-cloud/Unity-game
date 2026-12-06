@@ -85,10 +85,13 @@ void fragment() {
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
-		DIFFUSE_LIGHT += LIGHT_COLOR / PI * (ndl * ATTENUATION * exposure_mul);
+		DIFFUSE_LIGHT += LIGHT_COLOR / PI * (toon(ndl * ATTENUATION) * exposure_mul);
 		if (v_shine > 0.05) {
 			vec3 H = normalize(VIEW + LIGHT);
-			SPECULAR_LIGHT += LIGHT_COLOR / PI * (pow(clamp(dot(NORMAL, H), 0.0, 1.0), gloss) * v_shine * 0.6 * ATTENUATION);
+			float sp = pow(clamp(dot(NORMAL, H), 0.0, 1.0), gloss) * ATTENUATION;
+			// cel: the highlight becomes a crisp painted spot
+			sp = mix(sp, smoothstep(0.45, 0.55, sp) * 1.4, br_toon);
+			SPECULAR_LIGHT += LIGHT_COLOR / PI * (sp * v_shine * 0.6);
 		}
 	} else {
 		float ndl = clamp(dot(NORMAL, LIGHT) * 0.85 + 0.15, 0.0, 1.0);

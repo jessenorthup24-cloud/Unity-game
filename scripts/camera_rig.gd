@@ -31,6 +31,7 @@ func _ready() -> void:
 	_sphere.radius = 0.4
 	_query.shape = _sphere
 	_query.collision_mask = 1
+	Toon.attach(self)
 
 
 static func _flat(v: Vector3) -> Vector3:

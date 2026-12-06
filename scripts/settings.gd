@@ -2,10 +2,10 @@ class_name Settings
 ## Player preferences, discovered places and the clock, saved to user://settings.cfg.
 ## Keys: tilt, metric, hq, haptics, sound, dayspeed (0 frozen, 1 relaxed, 2 fast), cam,
 ## safe (lighter graphics, no particle weather; switched on automatically after a failed launch),
-## tc (traction and stability control).
+## tc (traction and stability control), toon (cel shading with ink outlines).
 
 const PATH := "user://settings.cfg"
-const DEFAULTS := {"tilt": false, "metric": false, "hq": true, "haptics": true, "sound": true, "dayspeed": 1, "cam": 0, "safe": false, "vehicle": "classic", "tc": true}
+const DEFAULTS := {"tilt": false, "metric": false, "hq": true, "haptics": true, "sound": true, "dayspeed": 1, "cam": 0, "safe": false, "vehicle": "classic", "tc": true, "toon": true}
 static var _cfg: ConfigFile
 static var _last_buzz := 0.0
 

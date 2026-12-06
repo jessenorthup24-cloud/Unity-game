@@ -12,6 +12,14 @@ global uniform vec4 br_light_col;     // rgb = sun/moon color * intensity
 global uniform vec4 br_sky_horizon;
 global uniform vec4 br_fog;           // rgb fog color, a = max amount
 global uniform vec4 br_fog_params;    // x start, y end
+global uniform float br_toon;         // 1 = cel shading (banded light + ink outlines), 0 = smooth
+
+// Cel shading: direct light (sun term with its shadow) falls into three flat bands, lit / half /
+// shade, with narrow soft steps so the band edges don't crawl on a phone screen.
+float toon(float x) {
+	float b = smoothstep(0.04, 0.10, x) * 0.62 + smoothstep(0.42, 0.48, x) * 0.38;
+	return mix(x, b, br_toon);
+}
 
 // Colors are authored in gamma space. Forward/Mobile want linear ALBEDO/EMISSION, while the
 // Compatibility (OpenGL) renderer treats them as sRGB and linearizes them itself.

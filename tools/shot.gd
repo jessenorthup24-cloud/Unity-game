@@ -65,6 +65,9 @@ func run(which: Array) -> void:
 	cam.near = 0.3
 	root.add_child(cam)
 	cam.make_current()
+	if OS.get_environment("SHOT_TOON") != "":
+		Settings.set_v("toon", OS.get_environment("SHOT_TOON") == "1")
+		Toon.attach(cam)
 	# lod: show near props everywhere for shots within 300 m
 	if OS.get_environment("SHOT_DEBUG") == "only23":
 		for k in world.get_children():

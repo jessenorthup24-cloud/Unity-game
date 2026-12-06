@@ -137,3 +137,7 @@ br_fog_params={
 "type": "vec4",
 "value": Vector4(140, 760, 0, 0)
 }
+br_toon={
+"type": "float",
+"value": 1.0
+}
