@@ -176,6 +176,43 @@ func chime() -> void:
 	p.play()
 
 
+## Coin pickup: a short bright two-note ding, synthesized once. Pickups close together climb in
+## pitch a little, like a string of coins should.
+var _coin_wav: AudioStreamWAV
+var _coin_last := 0.0
+var _coin_step := 0
+
+
+func coin() -> void:
+	if _coin_wav == null:
+		var rate := 22050
+		var n := int(rate * 0.32)
+		var data := PackedByteArray()
+		data.resize(n * 2)
+		for i in n:
+			var t := float(i) / rate
+			var f := 1318.5 if t < 0.07 else 1975.5
+			var env := exp(-t * (30.0 if t < 0.07 else 11.0)) * minf(1.0, t * 400.0)
+			var v := sin(TAU * f * t) * 0.6 + sin(TAU * f * 2.0 * t) * 0.15
+			data.encode_s16(i * 2, int(clampf(v * env, -1.0, 1.0) * 26000.0))
+		_coin_wav = AudioStreamWAV.new()
+		_coin_wav.format = AudioStreamWAV.FORMAT_16_BITS
+		_coin_wav.mix_rate = rate
+		_coin_wav.data = data
+	var now := Time.get_ticks_msec() / 1000.0
+	_coin_step = mini(_coin_step + 1, 6) if now - _coin_last < 0.5 else 0
+	_coin_last = now
+	var p := _shots[0]
+	for s in _shots:
+		if not s.playing:
+			p = s
+			break
+	p.stream = _coin_wav
+	p.volume_db = linear_to_db(0.55)
+	p.pitch_scale = 1.0 + _coin_step * 0.04
+	p.play()
+
+
 func horn() -> void:
 	if _horn_hold <= 0.0:
 		var h: String = car.spec.get("horn", _profile.get("horn", "car_horn_short_01")) if has_pack else "horn"

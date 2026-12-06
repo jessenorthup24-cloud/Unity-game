@@ -55,6 +55,17 @@ var garage_pages: Array[Control] = []
 var garage_page_label: Label
 const GARAGE_PER_PAGE := 10
 var garage_btn: HudButton
+var garage_coins: Label
+var garage_prices := {}    # id -> Label
+var _buy_id := ""
+var _buy_time := 0.0
+var coin_lbl: Label
+var coin_dot: Panel
+var reward_lbl: Label
+var trick_lbl: Label
+var _coin_pulse := 0.0
+var _reward_time := 0.0
+var _trick_time := 0.0
 var _toast_time := 0.0
 var _disc_time := 0.0
 var _throttle := 0.0
@@ -290,6 +301,24 @@ func _build_controls() -> void:
 	place(clock_lbl, 1, 1, -240, -150, 420, 40)
 	found_lbl = label(r, "", 26, HORIZONTAL_ALIGNMENT_RIGHT, Color(1.0, 0.86, 0.55, 0.95))
 	place(found_lbl, 1, 1, -240, -188, 420, 40)
+	# coins (top-right, under the places count)
+	coin_lbl = label(r, "0", 40, HORIZONTAL_ALIGNMENT_RIGHT, Color(1.0, 0.84, 0.3), true)
+	place(coin_lbl, 1, 1, -100, -236, 300, 52)
+	coin_dot = panel(r, Color(1.0, 0.76, 0.16), 17)
+	(coin_dot.get_theme_stylebox("panel") as StyleBoxFlat).border_color = Color(0.55, 0.33, 0.05)
+	(coin_dot.get_theme_stylebox("panel") as StyleBoxFlat).set_border_width_all(4)
+	place(coin_dot, 1, 1, -32, -236, 34, 34)
+	# trick rewards (upper middle)
+	reward_lbl = label(r, "", 54, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.84, 0.3), true)
+	reward_lbl.label_settings.outline_size = 10
+	reward_lbl.label_settings.outline_color = Color(0.1, 0.06, 0.02, 0.9)
+	place(reward_lbl, 0.5, 0.5, 0, 300, 900, 80)
+	reward_lbl.modulate.a = 0.0
+	trick_lbl = label(r, "", 34, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.95), true)
+	trick_lbl.label_settings.outline_size = 8
+	trick_lbl.label_settings.outline_color = Color(0, 0, 0, 0.8)
+	place(trick_lbl, 0.5, 0.5, 0, 235, 700, 50)
+	trick_lbl.modulate.a = 0.0
 	# minimap (top-left)
 	mini_root = Control.new()
 	mini_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -554,8 +583,10 @@ func _build_garage(root: Control) -> void:
 	stretch(garage_root)
 	var title := label(garage_root, "GARAGE", 60, HORIZONTAL_ALIGNMENT_CENTER, Color(1.0, 0.85, 0.6), true)
 	place(title, 0.5, 1, 0, -70, 1000, 80)
-	var sub := label(garage_root, "Tap a vehicle to drive it. It appears right where you are.", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.65))
+	var sub := label(garage_root, "Tap a vehicle you own to drive it. Tap a locked one twice to buy it with coins.", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.65))
 	place(sub, 0.5, 1, 0, -125, 1400, 40)
+	garage_coins = label(garage_root, "", 34, HORIZONTAL_ALIGNMENT_LEFT, Color(1.0, 0.84, 0.3), true)
+	place(garage_coins, 0, 1, 260, -70, 420, 60)
 	var list := VehicleCatalog.available()
 	var cols := 5
 	var cw := 330.0
@@ -593,6 +624,10 @@ func _build_garage(root: Control) -> void:
 		var nm := label(b, spec.name, 28, HORIZONTAL_ALIGNMENT_CENTER, Color.WHITE, true)
 		nm.position = Vector2(0, ch - 58)
 		nm.size = Vector2(cw, 40)
+		var pr := label(b, "", 24, HORIZONTAL_ALIGNMENT_RIGHT, Color(1.0, 0.84, 0.3), true)
+		pr.position = Vector2(10, 6)
+		pr.size = Vector2(cw - 24, 34)
+		garage_prices[spec.id] = pr
 		garage_cards[spec.id] = b
 	if garage_pages.size() > 1:
 		button(garage_root, true, Color(1, 1, 1, 0.15), 0.0, 0.5, 90, 30, 130, 130, "left", "", func() -> void: _garage_flip(-1), true)
@@ -628,17 +663,81 @@ func open_garage() -> void:
 	for i in list.size():
 		if list[i].id == car.spec.get("id", ""):
 			_garage_show(i / GARAGE_PER_PAGE)
+	_buy_id = ""
+	_refresh_garage()
+
+
+func _refresh_garage() -> void:
+	garage_coins.text = "Coins: %d" % Wallet.coins()
 	for id in garage_cards:
 		var sel: bool = id == car.spec.get("id", "")
-		garage_cards[id].base_col = Color(1.0, 0.62, 0.2, 0.42) if sel else Color(1, 1, 1, 0.09)
-		garage_cards[id].queue_redraw()
+		var own := Wallet.owns(id)
+		var lbl: Label = garage_prices[id]
+		if sel:
+			lbl.text = "DRIVING"
+		elif own:
+			lbl.text = "OWNED"
+		elif id == _buy_id:
+			lbl.text = "TAP TO BUY"
+		else:
+			lbl.text = "%d coins" % VehicleCatalog.price(id)
+		lbl.label_settings.font_color = Color(0.6, 1.0, 0.6) if own else (Color(1.0, 0.84, 0.3) if Wallet.coins() >= VehicleCatalog.price(id) else Color(1.0, 0.55, 0.45))
+		var b: HudButton = garage_cards[id]
+		b.base_col = Color(1.0, 0.62, 0.2, 0.42) if sel else (Color(1, 1, 1, 0.09) if own else Color(0, 0, 0, 0.35))
+		b.modulate = Color.WHITE if own else Color(1, 1, 1, 0.72)
+		b.queue_redraw()
 
 
 func _pick_vehicle(spec: Dictionary) -> void:
+	if not Wallet.owns(spec.id):
+		var price := VehicleCatalog.price(spec.id)
+		var have := Wallet.coins()
+		if have < price:
+			_buy_id = ""
+			show_toast("%s costs %d coins. You need %d more." % [spec.name, price, price - have], 3.0)
+			_refresh_garage()
+			return
+		var now := Time.get_ticks_msec() / 1000.0
+		if _buy_id != spec.id or now - _buy_time > 5.0:
+			_buy_id = spec.id
+			_buy_time = now
+			show_toast("Buy the %s for %d coins? Tap it again." % [spec.name, price], 4.0)
+			_refresh_garage()
+			return
+		_buy_id = ""
+		if not Wallet.buy(spec.id):
+			_refresh_garage()
+			return
+		set_coins(Wallet.coins(), false)
+		show_reward("NEW RIDE!", true)
 	close_overlays()
 	if spec.id != car.spec.get("id", ""):
 		game.swap_vehicle(spec)
 	show_toast("%s. %s" % [spec.name, spec.blurb], 3.0)
+
+
+func set_coins(n: int, pulse: bool) -> void:
+	if coin_lbl == null:
+		return
+	coin_lbl.text = str(n)
+	if pulse:
+		_coin_pulse = 1.0
+
+
+func show_reward(text: String, good: bool) -> void:
+	reward_lbl.text = text
+	reward_lbl.label_settings.font_color = Color(1.0, 0.84, 0.3) if good else Color(1.0, 0.42, 0.35)
+	reward_lbl.modulate.a = 1.0
+	reward_lbl.scale = Vector2(1.25, 1.25)
+	_reward_time = 2.0
+	_trick_time = 0.0
+	trick_lbl.modulate.a = 0.0
+
+
+## A trick that is still going (time in the air, a drift building up), shown while it lasts.
+func show_trick(text: String) -> void:
+	trick_lbl.text = text
+	_trick_time = 0.25
 
 
 ## A simple car silhouette for the garage button (white on transparent, like the other icons).
@@ -935,3 +1034,12 @@ func _update_hud(dt: float) -> void:
 	toast_panel.modulate.a = move_toward(toast_panel.modulate.a, 1.0 if _toast_time > 0.0 else 0.0, dt * 4.0)
 	_disc_time -= dt
 	disc_panel.modulate.a = move_toward(disc_panel.modulate.a, 1.0 if _disc_time > 0.0 else 0.0, dt * 3.0)
+	_coin_pulse = move_toward(_coin_pulse, 0.0, dt * 4.0)
+	coin_dot.scale = Vector2.ONE * (1.0 + _coin_pulse * 0.35)
+	coin_dot.pivot_offset = coin_dot.size * 0.5
+	_reward_time -= dt
+	reward_lbl.pivot_offset = reward_lbl.size * 0.5
+	reward_lbl.scale = reward_lbl.scale.move_toward(Vector2.ONE, dt * 2.0)
+	reward_lbl.modulate.a = move_toward(reward_lbl.modulate.a, 1.0 if _reward_time > 0.0 else 0.0, dt * 2.5)
+	_trick_time -= dt
+	trick_lbl.modulate.a = move_toward(trick_lbl.modulate.a, 1.0 if _trick_time > 0.0 else 0.0, dt * 5.0)

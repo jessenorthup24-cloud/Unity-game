@@ -22,6 +22,18 @@ func run(which: Array) -> void:
 	var world: Node3D = load("res://world/world.scn").instantiate()
 	root.add_child(world)
 	PackLib.spawn_all(world)
+	if OS.get_environment("SHOT_COINS") != "":
+		# the pickup coins, placed as in the game (no car, so nothing gets collected)
+		var coins := Coins.new()
+		root.add_child(coins)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = Coins.SEED
+		coins._place_on_roads(rng)
+		coins._place_offroad(rng)
+		coins._place_at_places()
+		coins.back_at.resize(coins.pos.size())
+		coins._build_meshes()
+		print("coins in shot: ", coins.pos.size())
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY

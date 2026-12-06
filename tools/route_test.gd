@@ -71,8 +71,8 @@ func go() -> void:
 		var ok := best < 3.0
 		if not ok:
 			fails += 1
-		var line := "%s %s: start %.1f m from target, closest %.1f m, end (%.1f, %.1f, %.1f) speed %.0f km/h wheels %d" % [
-			"PASS" if ok else "FAIL", parts[0], d0, best, p2.x, p2.y, p2.z, g.car.speed_kmh(), g.car.wheels_down]
+		var line := "%s %s: start %.1f m from target, closest %.1f m, end (%.1f, %.1f, %.1f) speed %.0f km/h wheels %d coins %d" % [
+			"PASS" if ok else "FAIL", parts[0], d0, best, p2.x, p2.y, p2.z, g.car.speed_kmh(), g.car.wheels_down, Wallet.coins()]
 		print(line)
 		results.append(line)
 	print("route_test: %d of %d failed" % [fails, results.size()])

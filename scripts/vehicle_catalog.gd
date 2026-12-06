@@ -93,6 +93,22 @@ const LIST := [
 ]
 
 
+## Coin prices in the garage. Everyone starts with the Backroads Wagon (see Wallet); a coin you
+## pick up is worth Coins.VALUE, so the cheapest buys take ten minutes or so of driving and the
+## fastest cars a few hours.
+const PRICES := {
+	"classic": 0, "atv": 800, "hatch": 1000, "camper": 1200, "scrambler": 1200, "fifties": 1500,
+	"pickup": 1500, "stainless": 1800, "jeep": 2000, "drifter": 2500, "hotdog": 2500, "flatbed": 2500,
+	"rv": 3000, "spygt": 3500, "pony": 4000, "muscle": 4000, "boxy": 4500, "utility": 4500,
+	"tuner": 5000, "sports": 6000, "runner": 6500, "monster": 7000, "sixwheel": 8000, "sportbike": 8000,
+	"flat6": 9000, "berlinetta": 11000, "v12": 13000, "hyper": 15000,
+}
+
+
+static func price(id: String) -> int:
+	return int(PRICES.get(id, 5000))
+
+
 static func get_spec(id: String) -> Dictionary:
 	for v in LIST:
 		if v.id == id:

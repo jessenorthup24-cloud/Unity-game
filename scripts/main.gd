@@ -21,6 +21,7 @@ var runtime: WorldRuntime
 var loose: LooseProps
 var traffic: Traffic
 var fx: CarFx
+var coins: Coins
 var ready_to_play := false
 var found := {}
 
@@ -279,6 +280,11 @@ func _setup() -> void:
 	add_child(hud)
 	hud.setup(self)
 	hud.visible = false
+	coins = Coins.new()
+	coins.name = "Coins"
+	add_child(coins)
+	print("coins: %d" % coins.setup(self))
+	hud.set_coins(Wallet.coins(), false)
 	apply_quality()
 	CrashTrace.mark("first frames")
 	_warmup = 0.0

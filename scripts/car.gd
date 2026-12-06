@@ -164,7 +164,8 @@ func _ready() -> void:
 	head_light.visible = false
 	add_child(head_light)
 	if spec.is_empty():
-		set_vehicle(VehicleCatalog.get_spec(Settings.get_v("vehicle")))
+		var vid: String = Settings.get_v("vehicle")
+		set_vehicle(VehicleCatalog.get_spec(vid if Wallet.owns(vid) else Wallet.START_VEHICLE))
 
 
 ## Swaps the vehicle in place (same node, so everything holding a reference keeps working).
